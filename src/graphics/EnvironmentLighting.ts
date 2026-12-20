@@ -224,9 +224,9 @@ export class EnvironmentLighting {
     this.sunLight.intensity = biome.sunIntensity + this.lightningFlash * 4.5;
     this.sunLight.position.set(...biome.sunDir);
 
-    if (biomeIndex !== this.lastEnvUpdateBiome) {
-      this.bakeEnvironment(biome, biomeIndex);
-    }
+    // Avoid calling PMREMGenerator.fromScene() mid-run on biome changes, which can corrupt the
+    // active WebGL render state/environment texture and black out the canvas on some GPUs/browsers.
+    this.lastEnvUpdateBiome = biomeIndex;
   }
 
   private bakeEnvironment(biome: BiomeConfig, biomeIndex: number): void {
