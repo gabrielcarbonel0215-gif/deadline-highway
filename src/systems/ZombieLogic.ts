@@ -60,33 +60,32 @@ export function createLogicalZombieSpawn(params: ZombieSpawnParams): ZombieData 
   const rng = params.rng ?? Math.random;
   const cfg = ZOMBIES[params.archetype];
 
-  // Try spawning behind a distant active wreck 30% of the time
+  // Prefer emerging behind a distant active wreck/bus/barrier (55% of the time)
   const distantWrecks = params.obstacles.filter(
-    (o) => o.active && !o.isSupply && o.z <= -80 && o.z >= -145
+    (o) => o.active && !o.isSupply && o.z <= -65 && o.z >= -150
   );
 
   let spawnX = 0;
-  let spawnZ = -96 - rng() * 28; // ALWAYS far ahead [-124, -96]
+  let spawnZ = -92 - rng() * 32; // Far ahead [-124, -92]
   let sideHint: ClingSide;
 
-  if (distantWrecks.length > 0 && rng() < 0.3) {
+  if (distantWrecks.length > 0 && rng() < 0.55) {
     const wreck = distantWrecks[Math.floor(rng() * distantWrecks.length)];
     spawnX = wreck.x + (rng() < 0.5 ? -1.4 : 1.4);
-    spawnZ = wreck.z - wreck.length * 0.5 - 2.0;
+    spawnZ = wreck.z - wreck.length * 0.5 - 1.8;
     sideHint = spawnX < params.playerX ? 'left' : 'right';
   } else {
-    // Emerge from left or right highway shoulders running toward roadway
+    // Emerge from BEYOND the highway edges (desert sand, rocks & shoulder ditch)
     const onLeft = rng() < 0.5;
     spawnX = onLeft
-      ? -ROAD_HALF_WIDTH + 0.8 + rng() * 1.4
-      : ROAD_HALF_WIDTH - 0.8 - rng() * 1.4;
+      ? -ROAD_HALF_WIDTH - 1.4 - rng() * 2.6
+      : ROAD_HALF_WIDTH + 1.4 + rng() * 2.6;
     sideHint = onLeft ? 'left' : 'right';
   }
 
-  // Leapers can attack from the front lane to jump onto the hood
-  if (params.archetype === 'leaper' && rng() < 0.6) {
+  // Leapers can aim for the hood, while still originating from a wreck or shoulder edge
+  if (params.archetype === 'leaper' && rng() < 0.5) {
     sideHint = 'hood';
-    spawnX = Math.max(-4.8, Math.min(4.8, params.playerX + (rng() - 0.5) * 4.5));
   }
 
   return {
@@ -144,8 +143,8 @@ export function stepZombieLogic(z: ZombieData, ctx: ZombieStepContext): ZombieSt
     const approachSpeed = Math.max(6, ctx.playerSpeed - runForward);
     z.z += approachSpeed * dt;
 
-    // Move laterally to intercept only when close enough for a readable ambush (z >= -46)
-    const inAmbushRange = z.z >= -46;
+    // Actively sprint diagonally off the shoulder/wreck to intercept player's line!
+    const inAmbushRange = z.z >= -92;
     const desiredX = !inAmbushRange
       ? z.x
       : z.archetype === 'leaper' && z.side === 'hood'
@@ -155,7 +154,7 @@ export function stepZombieLogic(z: ZombieData, ctx: ZombieStepContext): ZombieSt
           : ctx.playerX + halfW + 1.25;
 
     const dx = desiredX - z.x;
-    const maxLatSpeed = z.stunTimer > 0 ? 1.4 : z.archetype === 'leaper' ? 7.6 : z.archetype === 'brute' ? 4.2 : 5.8;
+    const maxLatSpeed = z.stunTimer > 0 ? 1.4 : z.archetype === 'leaper' ? 8.2 : z.archetype === 'brute' ? 4.6 : 6.4;
     const stepX = Math.sign(dx) * Math.min(Math.abs(dx), maxLatSpeed * dt);
     z.x += stepX;
 
