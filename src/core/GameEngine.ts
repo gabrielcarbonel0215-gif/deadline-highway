@@ -433,10 +433,24 @@ export class GameEngine {
       clone.name = 'external_vehicle_glb';
       // Ground model cleanly beneath chassisPivot roll-center so tires sit flush on asphalt
       clone.position.y -= targetRig.rollCenterY;
-      // Hide primitive procedural meshes while keeping companion, flames, muzzle flashes & lights
+
+      // Hide ALL procedural chassis/wheel/axle/strut meshes so nothing pokes out of the GLB car
+      for (const child of targetRig.root.children) {
+        if (child === targetRig.chassisPivot || child === targetRig.headlightMain || child === targetRig.headlightTarget) {
+          continue;
+        }
+        child.visible = false;
+      }
+      for (const child of targetRig.chassisPivot.children) {
+        if (child === targetRig.bodyGroup) continue;
+        child.visible = false;
+      }
       for (const child of targetRig.bodyGroup.children) {
         if (child === targetRig.companion.root) continue;
         child.visible = false;
+      }
+      for (const wh of targetRig.wheels) {
+        wh.visible = false;
       }
       targetRig.chassisPivot.add(clone);
     });
@@ -623,7 +637,11 @@ export class GameEngine {
       obstacles: this.obstacles.getActiveData(),
     });
     const rig = buildZombieRig(archetype, this.textures);
-    const glbZombie = getCachedZombieGLB(archetype);
+    const glbZombie =
+      getCachedZombieGLB(archetype) ??
+      (archetype === 'brute' || archetype === 'riot'
+        ? getCachedZombieGLB('brute') ?? getCachedZombieGLB('runner')
+        : getCachedZombieGLB('runner') ?? getCachedZombieGLB('brute'));
     if (glbZombie) {
       rig.pelvis.visible = false;
       const clone = glbZombie.scene.clone(true);
