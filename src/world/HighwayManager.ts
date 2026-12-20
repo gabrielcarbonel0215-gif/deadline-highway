@@ -207,23 +207,71 @@ export class HighwayManager {
       rail.position.set(sx * (ROAD_HALF_WIDTH + 0.38), 1.08, 0);
       group.add(rail);
 
-      // Scattered organic dead scrub trees along the shoulder slope
+      // Days Gone-style Pacific Northwest pine clusters & dead scrub trees
       if ((index + (sx > 0 ? 1 : 0)) % 2 === 0) {
         const tree = buildDeadTree(sx, index * 3 + (sx > 0 ? 1 : 0), this.deadWoodMat);
         tree.position.set(sx * (ROAD_HALF_WIDTH + 5.2 + (index % 3) * 1.4), -0.05, (index % 2 === 0 ? -7 : 8));
         group.add(tree);
       }
-
-      // Occasional weathered wooden utility pole leaning beside the canyon edge
-      if (index % 4 === 1 && sx > 0) {
-        const uPole = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.16, 9.6, 8), this.deadWoodMat);
-        uPole.position.set(sx * (ROAD_HALF_WIDTH + 6.4), 4.6, 4);
-        uPole.rotation.z = 0.05;
-        group.add(uPole);
-        const cross = new THREE.Mesh(new THREE.BoxGeometry(3.0, 0.14, 0.14), this.deadWoodMat);
-        cross.position.set(sx * (ROAD_HALF_WIDTH + 6.18), 8.6, 4);
-        group.add(cross);
+      // Tall layered evergreen pines further up the canyon slopes
+      for (let p = 0; p < 2; p++) {
+        const pine = new THREE.Group();
+        const scale = 0.85 + (((index * 7 + p * 3 + (sx > 0 ? 2 : 0)) % 5) * 0.14);
+        const trunk = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.14, 0.24, 3.2, 6),
+          this.deadWoodMat
+        );
+        trunk.position.y = 1.6;
+        pine.add(trunk);
+        const needleMat = new THREE.MeshStandardMaterial({
+          color: (index + p) % 2 === 0 ? 0x2a3b2c : 0x233329,
+          roughness: 0.94,
+          metalness: 0.02,
+        });
+        for (let tier = 0; tier < 4; tier++) {
+          const r = (2.1 - tier * 0.42) * scale;
+          const h = (2.8 - tier * 0.35) * scale;
+          const cone = new THREE.Mesh(new THREE.ConeGeometry(r, h, 7), needleMat);
+          cone.position.y = 2.8 + tier * 1.55 * scale;
+          cone.rotation.y = (tier + index) * 0.8;
+          pine.add(cone);
+        }
+        const pOut = ROAD_HALF_WIDTH + 10.5 + ((index * 11 + p * 9) % 14);
+        const pz = p === 0 ? -9 : 9;
+        pine.position.set(sx * pOut, 0.9 + p * 1.2, pz);
+        group.add(pine);
       }
+
+      // Utility poles every segment + continuous sagging catenary power lines on right flank
+      if (sx > 0) {
+        const poleX = ROAD_HALF_WIDTH + 6.4;
+        const wireMat = new THREE.MeshBasicMaterial({ color: 0x1b1d20 });
+        for (const wx of [-1.05, 1.05]) {
+          const wireCurve = new THREE.CatmullRomCurve3([
+            new THREE.Vector3(poleX + wx, 8.65, -SEGMENT_LENGTH * 0.5),
+            new THREE.Vector3(poleX + wx, 7.65, 0),
+            new THREE.Vector3(poleX + wx, 8.65, SEGMENT_LENGTH * 0.5),
+          ]);
+          group.add(new THREE.Mesh(new THREE.TubeGeometry(wireCurve, 10, 0.028, 4, false), wireMat));
+        }
+        if (index % 2 === 0) {
+          const uPole = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.16, 9.6, 8), this.deadWoodMat);
+          uPole.position.set(poleX, 4.6, -SEGMENT_LENGTH * 0.5);
+          uPole.rotation.z = 0.04;
+          group.add(uPole);
+          const cross = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.14, 0.14), this.deadWoodMat);
+          cross.position.set(poleX - 0.15, 8.65, -SEGMENT_LENGTH * 0.5);
+          group.add(cross);
+        }
+      }
+    }
+
+    // Subtle reflective cat's-eye road studs along double yellow line
+    const studMat = new THREE.MeshBasicMaterial({ color: 0xb88628 });
+    for (let sz = -SEGMENT_LENGTH * 0.45; sz <= SEGMENT_LENGTH * 0.45; sz += 8) {
+      const stud = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.025, 0.18), studMat);
+      stud.position.set(0, 0.015, sz);
+      group.add(stud);
     }
 
     // Alternating highway gooseneck streetlights (OFF in daylight, warm sodium glow in storm/night)
@@ -271,8 +319,12 @@ export class HighwayManager {
       truss.position.set(0, 7.25, 0);
       gantryG.add(truss);
 
+      const signTex = index === 2 ? this.textures.signQuarantine : this.textures.signHighway;
       const signMat = new THREE.MeshStandardMaterial({
-        map: index === 2 ? this.textures.signQuarantine : this.textures.signHighway,
+        map: signTex,
+        emissive: new THREE.Color(0xffffff),
+        emissiveMap: signTex,
+        emissiveIntensity: 0.28,
         roughness: 0.65,
         metalness: 0.2,
       });
@@ -299,7 +351,9 @@ export class HighwayManager {
         this.segmentCounter++;
         if (seg.signPanel) {
           const mat = seg.signPanel.material as THREE.MeshStandardMaterial;
-          mat.map = this.segmentCounter % 2 === 0 ? this.textures.signQuarantine : this.textures.signHighway;
+          const nextTex = this.segmentCounter % 2 === 0 ? this.textures.signQuarantine : this.textures.signHighway;
+          mat.map = nextTex;
+          mat.emissiveMap = nextTex;
         }
       }
 

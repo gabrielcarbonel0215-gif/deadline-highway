@@ -22,6 +22,9 @@ export interface Translations {
   nitro: string;
   ammo: string;
   reloading: string;
+  repair: string;
+  repaired: string;
+  repairKitSaved: string;
   balance: string;
   scrapeKill: string;
   nearMiss: string;
@@ -90,6 +93,9 @@ const ES: Translations = {
   nitro: 'NITRO',
   ammo: 'MUN.',
   reloading: 'RECARGANDO',
+  repair: 'REPARAR',
+  repaired: 'REPARADO',
+  repairKitSaved: 'BOTIQUÍN +1',
   balance: 'BALANCE',
   scrapeKill: 'RASPADO',
   nearMiss: 'ROCE',
@@ -128,7 +134,7 @@ const ES: Translations = {
   maxCombo: 'MÁX COMBO',
   earned: 'CHATARRA',
   biomeReached: 'SECTOR',
-  hintPc: 'A/D Conducir · Q/E/W Disparar · Espacio Nitro · 1-5 Armas',
+  hintPc: 'A/D Conducir · Q/E/W Disparar · R Reparar · Espacio Nitro · 1-5 Armas',
   fireL: 'IZQ',
   fireR: 'DER',
   fireF: 'CAPÓ',
@@ -158,6 +164,9 @@ const EN: Translations = {
   nitro: 'NITRO',
   ammo: 'AMMO',
   reloading: 'RELOADING',
+  repair: 'REPAIR',
+  repaired: 'REPAIRED',
+  repairKitSaved: 'REPAIR KIT +1',
   balance: 'BALANCE',
   scrapeKill: 'SCRAPE',
   nearMiss: 'NEAR MISS',
@@ -196,7 +205,7 @@ const EN: Translations = {
   maxCombo: 'MAX COMBO',
   earned: 'SCRAP',
   biomeReached: 'SECTOR',
-  hintPc: 'A/D Steer · Q/E/W Fire · Space Nitro · 1-5 Weapons',
+  hintPc: 'A/D Steer · Q/E/W Fire · R Repair · Space Nitro · 1-5 Weapons',
   fireL: 'L',
   fireR: 'R',
   fireF: 'HOOD',

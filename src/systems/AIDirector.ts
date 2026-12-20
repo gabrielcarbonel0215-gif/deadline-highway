@@ -21,6 +21,7 @@ export interface ObstacleBlueprint {
   explosive: boolean;
   scrapable: boolean;
   isSupply: boolean;
+  isRepair?: boolean;
 }
 
 export interface CorridorInterval {
@@ -46,6 +47,7 @@ const OBSTACLE_DIMS: Record<ObstacleType, { w: number; l: number; h: number }> =
   burning_car: { w: 2.15, l: 4.6, h: 1.5 },
   barrel: { w: 0.9, l: 0.9, h: 1.15 },
   supply: { w: 1.35, l: 1.35, h: 1.1 },
+  repair_kit: { w: 1.35, l: 1.15, h: 0.95 },
 };
 
 /**
@@ -53,10 +55,10 @@ const OBSTACLE_DIMS: Record<ObstacleType, { w: number; l: number; h: number }> =
  * Given a row of obstacle blueprints, returns the largest contiguous drivable gap
  * across x in [-ROAD_HALF_WIDTH, +ROAD_HALF_WIDTH].
  */
-export function findOpenCorridors(obstacles: Pick<ObstacleBlueprint, 'x' | 'width' | 'isSupply' | 'explosive'>[]): CorridorInterval[] {
+export function findOpenCorridors(obstacles: Pick<ObstacleBlueprint, 'x' | 'width' | 'isSupply' | 'isRepair' | 'explosive'>[]): CorridorInterval[] {
   const blocked: CorridorInterval[] = [];
   for (const o of obstacles) {
-    if (o.isSupply) continue; // supplies never block the player
+    if (o.isSupply || o.isRepair) continue; // supplies & repair kits never block the player
     blocked.push({
       minX: o.x - o.width * 0.5,
       maxX: o.x + o.width * 0.5,
@@ -92,7 +94,7 @@ export function findOpenCorridors(obstacles: Pick<ObstacleBlueprint, 'x' | 'widt
 }
 
 export function hasReachableSafeCorridor(
-  obstacles: Pick<ObstacleBlueprint, 'x' | 'width' | 'isSupply' | 'explosive'>[],
+  obstacles: Pick<ObstacleBlueprint, 'x' | 'width' | 'isSupply' | 'isRepair' | 'explosive'>[],
   prevSafeX: number,
   maxLateralShift: number,
   minWidth: number = MIN_CORRIDOR_WIDTH
@@ -137,6 +139,7 @@ export class AIDirector {
   private cycleTime = 0;
   private lastSafeX = 0;
   private lastSupplyDist = 0;
+  private lastRepairDist = 0;
   private rng: () => number;
 
   constructor(rng: () => number = Math.random) {
@@ -147,6 +150,7 @@ export class AIDirector {
     this.cycleTime = 0;
     this.lastSafeX = 0;
     this.lastSupplyDist = 0;
+    this.lastRepairDist = 0;
   }
 
   getLastSafeX(): number {
@@ -279,17 +283,38 @@ export class AIDirector {
         height: dims.h,
         destructible: type === 'barricade' || type === 'barrel',
         explosive: type === 'barrel',
-        scrapable: type !== 'barrel' && type !== 'supply',
+        scrapable: type !== 'barrel' && type !== 'supply' && type !== 'repair_kit',
         isSupply: false,
       });
     }
 
+    // Frequent repair kit spawn in the guaranteed safe lane (faster when damaged!)
+    const repairSpacing = armorRatio < 0.55 ? 150 : 230;
+    const spawnRepair =
+      distance >= repairSpacing * 0.7 && distance - this.lastRepairDist >= repairSpacing;
+
     // Occasionally place an explosive barrel or supply crate inside the open gap
     const spawnSupply =
+      !spawnRepair &&
       distance - this.lastSupplyDist > (armorRatio < 0.45 ? 360 : 580) &&
       (phase === 'BREATHER' || this.rng() < 0.35);
 
-    if (spawnSupply) {
+    if (spawnRepair) {
+      this.lastRepairDist = distance;
+      const dims = OBSTACLE_DIMS.repair_kit;
+      candidates.push({
+        type: 'repair_kit',
+        x: LANE_CENTERS[safeLane],
+        width: dims.w,
+        length: dims.l,
+        height: dims.h,
+        destructible: false,
+        explosive: false,
+        scrapable: false,
+        isSupply: false,
+        isRepair: true,
+      });
+    } else if (spawnSupply) {
       this.lastSupplyDist = distance;
       const dims = OBSTACLE_DIMS.supply;
       candidates.push({
@@ -328,8 +353,8 @@ export class AIDirector {
     // Enforce mathematical corridor invariant
     let check = hasReachableSafeCorridor(candidates, this.lastSafeX, maxShift + 2.0);
     while (!check.ok && candidates.length > 0) {
-      // Remove non-supply obstacles until guaranteed solvable
-      const idx = candidates.findIndex((c) => !c.isSupply);
+      // Remove non-pickup obstacles until guaranteed solvable
+      const idx = candidates.findIndex((c) => !c.isSupply && !c.isRepair);
       if (idx === -1) break;
       candidates.splice(idx, 1);
       check = hasReachableSafeCorridor(candidates, this.lastSafeX, maxShift + 2.0);

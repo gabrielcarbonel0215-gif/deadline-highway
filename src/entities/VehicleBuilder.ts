@@ -24,6 +24,7 @@ export interface VehicleRig {
   muzzleMeshTop: THREE.Mesh;
   bodyMaterial: THREE.MeshPhysicalMaterial;
   setHeadlightsEnabled(enabled: boolean, strength?: number): void;
+  setArmorVisual(ratio: number, braking: boolean): void;
   dispose(): void;
 }
 
@@ -493,6 +494,34 @@ export function buildVehicle(
     if (isFront) frontWheels.push(wh);
   }
 
+  // Grounded AO contact shadow underneath vehicle (GTA V-style weight!)
+  const shadowPlane = new THREE.Mesh(
+    new THREE.PlaneGeometry(w * 1.32, l * 1.2),
+    new THREE.MeshBasicMaterial({
+      map: textures.contactShadow,
+      transparent: true,
+      opacity: 0.85,
+      depthWrite: false,
+    })
+  );
+  shadowPlane.rotation.x = -Math.PI / 2;
+  shadowPlane.position.set(0, 0.025, 0);
+  root.add(shadowPlane);
+
+  // Subtle rear license plate + Dead Space-style diegetic armor integrity bar
+  const plateMat = new THREE.MeshStandardMaterial({ color: 0xd6d1c4, roughness: 0.55, metalness: 0.35 });
+  const plate = new THREE.Mesh(new THREE.PlaneGeometry(0.42, 0.16), plateMat);
+  plate.position.set(0, tlY - 0.16, tlZ + 0.032);
+  bodyGroup.add(plate);
+
+  const armorBack = new THREE.Mesh(new THREE.BoxGeometry(0.86, 0.055, 0.04), trimMat);
+  armorBack.position.set(0, tlY + 0.16, tlZ + 0.01);
+  bodyGroup.add(armorBack);
+  const armorBarMat = new THREE.MeshBasicMaterial({ color: 0x34d399 });
+  const armorBarFill = new THREE.Mesh(new THREE.PlaneGeometry(0.78, 0.032), armorBarMat);
+  armorBarFill.position.set(0, tlY + 0.16, tlZ + 0.034);
+  bodyGroup.add(armorBarFill);
+
   const setHeadlightsEnabled = (enabled: boolean, strength = 1.0) => {
     const targetI = enabled ? 16 * strength : 0;
     headlightLeft.intensity = targetI;
@@ -500,6 +529,20 @@ export function buildVehicle(
     for (const cone of headlightCones) cone.visible = enabled;
     for (const lens of headlightLenses) {
       (lens.material as THREE.MeshBasicMaterial).color.setHex(enabled ? 0xfff0cc : 0x3b3d42);
+    }
+  };
+
+  const setArmorVisual = (ratio: number, braking: boolean) => {
+    const r = Math.max(0.02, Math.min(1, ratio));
+    armorBarFill.scale.x = r;
+    armorBarFill.position.x = -(1 - r) * 0.39;
+    if (r > 0.55) armorBarMat.color.setHex(0x34d399);
+    else if (r > 0.28) armorBarMat.color.setHex(0xf59e0b);
+    else armorBarMat.color.setHex(Math.sin(performance.now() * 0.018) > 0 ? 0xef3340 : 0x6b1116);
+
+    const tlHex = braking ? 0xff2222 : 0xb91c1c;
+    for (const bl of brakeLights) {
+      (bl.material as THREE.MeshBasicMaterial).color.setHex(tlHex);
     }
   };
 
@@ -523,6 +566,7 @@ export function buildVehicle(
     muzzleMeshTop,
     bodyMaterial,
     setHeadlightsEnabled,
+    setArmorVisual,
     dispose() {
       root.traverse((obj) => {
         if (obj instanceof THREE.Mesh) {

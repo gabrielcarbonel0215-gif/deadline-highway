@@ -25,6 +25,7 @@ export interface ZombieRig {
   skinMat: THREE.MeshStandardMaterial;
   clothMat: THREE.MeshStandardMaterial;
   eyeMat: THREE.MeshBasicMaterial;
+  shadowDisc: THREE.Mesh;
   dispose(): void;
 }
 
@@ -245,6 +246,19 @@ export function buildZombieRig(
   const lLeg = buildLeg(-1);
   const rLeg = buildLeg(1);
 
+  const shadowDisc = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.92, 0.92),
+    new THREE.MeshBasicMaterial({
+      map: textures.contactShadow,
+      transparent: true,
+      opacity: 0.72,
+      depthWrite: false,
+    })
+  );
+  shadowDisc.rotation.x = -Math.PI / 2;
+  shadowDisc.position.set(0, 0.028, 0);
+  root.add(shadowDisc);
+
   return {
     root,
     pelvis,
@@ -262,6 +276,7 @@ export function buildZombieRig(
     skinMat,
     clothMat,
     eyeMat,
+    shadowDisc,
     dispose() {
       root.traverse((obj) => {
         if (obj instanceof THREE.Mesh) {
@@ -283,6 +298,13 @@ export function animateZombieRig(
   const phase = time * 11.5 + data.animPhase;
   if (!inVehicleLocalSpace) {
     rig.root.position.set(data.x, data.y, data.z);
+    // Keep AO shadow pinned on road surface directly beneath leaping zombie!
+    rig.shadowDisc.visible = true;
+    rig.shadowDisc.position.y = Math.max(-data.y + 0.028, -3.5);
+    const heightScale = Math.max(0.45, 1.0 - data.y * 0.22);
+    rig.shadowDisc.scale.setScalar(heightScale);
+  } else {
+    rig.shadowDisc.visible = false;
   }
 
   // Hit flash / EMP stun tint

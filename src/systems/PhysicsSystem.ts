@@ -45,6 +45,7 @@ export interface CollisionStepResult {
   nearMisses: ObstacleData[];
   crashes: { obstacle: ObstacleData; damage: number; fatal: boolean; smashed: boolean }[];
   supplies: ObstacleData[];
+  repairs: ObstacleData[];
   rolloverFatal: boolean;
   gameOverReason: GameOverReason | null;
 }
@@ -186,6 +187,7 @@ export function stepPlayerPhysics(
 
   // Timers
   if (player.invulnTimer > 0) player.invulnTimer = Math.max(0, player.invulnTimer - dt);
+  if (player.repairCooldown > 0) player.repairCooldown = Math.max(0, player.repairCooldown - dt);
   if (player.damageFlash > 0) player.damageFlash = Math.max(0, player.damageFlash - dt * 2.4);
   if (player.comboTimer > 0) {
     player.comboTimer -= dt;
@@ -196,7 +198,7 @@ export function stepPlayerPhysics(
 }
 
 /**
- * Evaluates Crash Zone vs Scrape Zone vs Near-Miss Zone vs Supply Pickup.
+ * Evaluates Crash Zone vs Scrape Zone vs Near-Miss Zone vs Supply/Repair Pickup.
  * Pure function so it can be unit tested deterministically.
  */
 export function evaluateObstacleCollisions(
@@ -210,6 +212,7 @@ export function evaluateObstacleCollisions(
     nearMisses: [],
     crashes: [],
     supplies: [],
+    repairs: [],
     rolloverFatal: player.rolloverTimer >= ROLLOVER_GRACE_SEC,
     gameOverReason: player.rolloverTimer >= ROLLOVER_GRACE_SEC ? 'rollover' : null,
   };
@@ -231,6 +234,16 @@ export function evaluateObstacleCollisions(
     const absDx = Math.abs(dx);
     const crashDist = pHalfW + oHalfW;
 
+    // Repair kit pickup (generous radius so player can grab reliably at highway speed)
+    if (obs.isRepair) {
+      if (absDx <= crashDist + 0.85 && !obs.hit) {
+        obs.hit = true;
+        obs.active = false;
+        result.repairs.push(obs);
+      }
+      continue;
+    }
+
     // Supply crate pickup
     if (obs.isSupply) {
       if (absDx <= crashDist + 0.65 && !obs.hit) {
@@ -241,7 +254,7 @@ export function evaluateObstacleCollisions(
       continue;
     }
 
-    // 1. Direct Crash Zone
+    // 1. Direct Crash Zone (with glancing edge-hit forgiveness)
     if (absDx < crashDist) {
       if (obs.hit) continue;
       obs.hit = true;
@@ -249,7 +262,7 @@ export function evaluateObstacleCollisions(
       // Explosive barrel explodes on impact
       if (obs.explosive) {
         obs.active = false;
-        const damage = player.invulnTimer > 0 ? 0 : Math.round(28 / Math.max(0.7, stats.ramPower * 0.6 + 0.6));
+        const damage = player.invulnTimer > 0 ? 0 : Math.round(22 / Math.max(0.7, stats.ramPower * 0.6 + 0.6));
         result.crashes.push({ obstacle: obs, damage, fatal: false, smashed: true });
         continue;
       }
@@ -258,7 +271,7 @@ export function evaluateObstacleCollisions(
       const canSmash = obs.destructible && (player.nitroActive || stats.ramPower >= 1.15);
       if (canSmash) {
         obs.active = false;
-        const damage = Math.round(player.nitroActive ? 8 : 12);
+        const damage = Math.round(player.nitroActive ? 6 : 10);
         result.crashes.push({ obstacle: obs, damage, fatal: false, smashed: true });
         continue;
       }
@@ -267,10 +280,17 @@ export function evaluateObstacleCollisions(
         continue;
       }
 
-      // High-speed direct collision damage
-      const speedFactor = clamp(player.speed / 36, 0.75, 1.6);
-      const baseDmg = obs.type === 'bus' ? 58 : obs.type === 'barricade' ? 32 : 44;
-      const damage = Math.round(baseDmg * speedFactor / (0.85 + stats.ramPower * 0.25));
+      const overlap = crashDist - absDx;
+      const isGlancing = overlap < 0.42;
+      const speedFactor = clamp(player.speed / 36, 0.72, 1.45);
+      const baseDmg = isGlancing
+        ? (obs.type === 'bus' ? 16 : 12)
+        : (obs.type === 'bus' ? 44 : obs.type === 'barricade' ? 24 : 32);
+      const damage = Math.round(baseDmg * speedFactor / (0.88 + stats.ramPower * 0.28));
+      if (isGlancing) {
+        // Gentle deflection nudge away from the clipped edge
+        player.vx += (dx > 0 ? -1 : 1) * 4.2;
+      }
       const fatal = player.armor - damage <= 0;
       result.crashes.push({ obstacle: obs, damage, fatal, smashed: false });
       continue;

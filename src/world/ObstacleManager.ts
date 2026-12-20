@@ -68,9 +68,15 @@ export class ObstacleManager {
   private sharedJerseyGeo: THREE.ExtrudeGeometry;
   private sharedBarrelGeo: THREE.LatheGeometry;
   private sharedTrimMat: THREE.MeshStandardMaterial;
+  private sharedShadowMat: THREE.MeshBasicMaterial;
+  private sharedCarShadowGeo: THREE.PlaneGeometry;
+  private sharedBusShadowGeo: THREE.PlaneGeometry;
+  private sharedBarricadeShadowGeo: THREE.PlaneGeometry;
+  private repairCrossTex: THREE.CanvasTexture;
 
   constructor(private scene: THREE.Scene, textures: ProceduralTextureLibrary) {
     this.carBodyTex = textures.carBody;
+    this.repairCrossTex = textures.repairCross;
     this.concreteMat = new THREE.MeshStandardMaterial({
       map: textures.concrete.map,
       normalMap: textures.concrete.normalMap,
@@ -96,6 +102,18 @@ export class ObstacleManager {
       roughness: 0.62,
       metalness: 0.65,
     });
+    this.sharedShadowMat = new THREE.MeshBasicMaterial({
+      map: textures.contactShadow,
+      transparent: true,
+      opacity: 0.72,
+      depthWrite: false,
+    });
+    this.sharedCarShadowGeo = new THREE.PlaneGeometry(3.2, 5.8);
+    this.sharedCarShadowGeo.rotateX(-Math.PI / 2);
+    this.sharedBusShadowGeo = new THREE.PlaneGeometry(3.9, 11.4);
+    this.sharedBusShadowGeo.rotateX(-Math.PI / 2);
+    this.sharedBarricadeShadowGeo = new THREE.PlaneGeometry(3.5, 2.0);
+    this.sharedBarricadeShadowGeo.rotateX(-Math.PI / 2);
     this.sharedSedanGeo = buildLoftedCarBody(SEDAN_STATIONS);
     this.sharedBusGeo = buildVaultedBusGeo(2.5, 9.8);
     this.sharedJerseyGeo = buildJerseyBarrierGeo(2.7, 1.12, 0.72);
@@ -122,6 +140,7 @@ export class ObstacleManager {
         explosive: bp.explosive,
         scrapable: bp.scrapable,
         isSupply: bp.isSupply,
+        isRepair: bp.isRepair,
         color,
         active: true,
         scrapedIds: new Set(),
@@ -143,6 +162,10 @@ export class ObstacleManager {
     const g = new THREE.Group();
 
     if (data.type === 'barricade') {
+      const sh = new THREE.Mesh(this.sharedBarricadeShadowGeo, this.sharedShadowMat);
+      sh.position.y = 0.02;
+      g.add(sh);
+
       const block = new THREE.Mesh(this.sharedJerseyGeo, this.concreteMat);
       block.castShadow = true;
       block.receiveShadow = true;
@@ -182,6 +205,54 @@ export class ObstacleManager {
       band.position.y = 0.5;
       g.add(band);
       return { mesh: g };
+    }
+
+    if (data.type === 'repair_kit') {
+      const sh = new THREE.Mesh(this.sharedBarricadeShadowGeo, this.sharedShadowMat);
+      sh.scale.set(0.6, 1, 0.9);
+      sh.position.y = 0.02;
+      g.add(sh);
+
+      const emblemMat = new THREE.MeshStandardMaterial({
+        map: this.repairCrossTex,
+        roughness: 0.42,
+        metalness: 0.25,
+      });
+      const sideMat = new THREE.MeshStandardMaterial({
+        color: 0xedeae2,
+        map: this.carBodyTex.map,
+        roughness: 0.48,
+        metalness: 0.22,
+      });
+      const crate = new THREE.Mesh(
+        new THREE.BoxGeometry(data.width, data.height * 0.78, data.length),
+        [sideMat, sideMat, emblemMat, sideMat, emblemMat, emblemMat]
+      );
+      crate.position.y = data.height * 0.39 + 0.04;
+      crate.castShadow = true;
+      crate.receiveShadow = true;
+      g.add(crate);
+
+      // Steel latch frame around the kit
+      const trim = new THREE.Mesh(
+        new THREE.BoxGeometry(data.width + 0.06, 0.09, data.length + 0.06),
+        this.sharedTrimMat
+      );
+      trim.position.y = data.height * 0.16;
+      g.add(trim);
+
+      // Pulsing green repair beacon & local ground glow
+      const beaconBulb = new THREE.Mesh(
+        new THREE.SphereGeometry(0.11, 10, 8),
+        new THREE.MeshBasicMaterial({ color: 0x22c55e })
+      );
+      beaconBulb.position.set(0, data.height + 0.28, 0);
+      g.add(beaconBulb);
+
+      const beaconLight = new THREE.PointLight(0x22c55e, 4.2, 10);
+      beaconLight.position.y = 1.35;
+      g.add(beaconLight);
+      return { mesh: g, beaconLight, beaconBulb };
     }
 
     if (data.type === 'supply') {
@@ -231,6 +302,10 @@ export class ObstacleManager {
     }
 
     if (data.type === 'bus') {
+      const sh = new THREE.Mesh(this.sharedBusShadowGeo, this.sharedShadowMat);
+      sh.position.y = 0.02;
+      g.add(sh);
+
       const body = new THREE.Mesh(this.sharedBusGeo, this.rustMat);
       body.castShadow = true;
       body.receiveShadow = true;
@@ -279,6 +354,10 @@ export class ObstacleManager {
     }
 
     // Lofted realistic Sedan / Police / Burning Car
+    const carShadow = new THREE.Mesh(this.sharedCarShadowGeo, this.sharedShadowMat);
+    carShadow.position.y = 0.02;
+    g.add(carShadow);
+
     const bodyColor =
       data.type === 'burning_car' ? '#2c2320' : data.type === 'police' ? '#1f252c' : data.color;
     const carMat = new THREE.MeshPhysicalMaterial({
@@ -405,6 +484,11 @@ export class ObstacleManager {
         const pulse = Math.sin(time * 5) > 0.35;
         (entry.beaconBulb.material as THREE.MeshBasicMaterial).color.setHex(pulse ? 0x34d399 : 0x164e3f);
         if (entry.beaconLight) entry.beaconLight.intensity = pulse ? 3.2 : 0.8;
+      } else if (entry.data.type === 'repair_kit' && entry.beaconBulb) {
+        const pulse = 0.5 + 0.5 * Math.sin(time * 6.5);
+        (entry.beaconBulb.material as THREE.MeshBasicMaterial).color.setHex(pulse > 0.4 ? 0x4ade80 : 0x15803d);
+        if (entry.beaconLight) entry.beaconLight.intensity = 2.4 + pulse * 3.0;
+        entry.mesh.position.y = Math.sin(time * 3.2 + entry.data.id) * 0.05;
       } else if (entry.data.type === 'barricade' && entry.beaconBulb) {
         const on = Math.sin(time * 5.5 + entry.data.id) > 0.1;
         (entry.beaconBulb.material as THREE.MeshBasicMaterial).color.setHex(on ? 0xe59a28 : 0x382408);
@@ -438,7 +522,10 @@ export class ObstacleManager {
         obj.geometry !== this.sharedSedanGeo &&
         obj.geometry !== this.sharedBusGeo &&
         obj.geometry !== this.sharedJerseyGeo &&
-        obj.geometry !== this.sharedBarrelGeo
+        obj.geometry !== this.sharedBarrelGeo &&
+        obj.geometry !== this.sharedCarShadowGeo &&
+        obj.geometry !== this.sharedBusShadowGeo &&
+        obj.geometry !== this.sharedBarricadeShadowGeo
       ) {
         obj.geometry.dispose();
       }
@@ -462,6 +549,10 @@ export class ObstacleManager {
     this.sharedBusGeo.dispose();
     this.sharedJerseyGeo.dispose();
     this.sharedBarrelGeo.dispose();
+    this.sharedCarShadowGeo.dispose();
+    this.sharedBusShadowGeo.dispose();
+    this.sharedBarricadeShadowGeo.dispose();
+    this.sharedShadowMat.dispose();
     this.concreteMat.dispose();
     this.rustMat.dispose();
     this.darkGlassMat.dispose();

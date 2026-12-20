@@ -22,6 +22,8 @@ export interface ProceduralTextureLibrary {
   softGlow: THREE.CanvasTexture;
   smokePuff: THREE.CanvasTexture;
   sparkStreak: THREE.CanvasTexture;
+  contactShadow: THREE.CanvasTexture;
+  repairCross: THREE.CanvasTexture;
   dispose(): void;
 }
 
@@ -693,8 +695,50 @@ function buildRadialSprite(inner: string, mid: string, outer: string): THREE.Can
   return tex;
 }
 
+function buildContactShadow(): THREE.CanvasTexture {
+  const size = 256;
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const ctx = c.getContext('2d')!;
+  const g = ctx.createRadialGradient(size / 2, size / 2, size * 0.14, size / 2, size / 2, size * 0.5);
+  g.addColorStop(0, 'rgba(0,0,0,0.82)');
+  g.addColorStop(0.55, 'rgba(0,0,0,0.48)');
+  g.addColorStop(0.82, 'rgba(0,0,0,0.14)');
+  g.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, size, size);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function buildRepairCross(): THREE.CanvasTexture {
+  const size = 256;
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = '#9b2222';
+  ctx.fillRect(0, 0, size, size);
+  ctx.strokeStyle = '#f2ede4';
+  ctx.lineWidth = 14;
+  ctx.strokeRect(14, 14, size - 28, size - 28);
+  // Crisp white/green repair cross emblem
+  ctx.fillStyle = '#f4f1ea';
+  ctx.fillRect(98, 44, 60, 168);
+  ctx.fillRect(44, 98, 168, 60);
+  ctx.fillStyle = '#22c55e';
+  ctx.fillRect(108, 54, 40, 148);
+  ctx.fillRect(54, 108, 148, 40);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 8;
+  return tex;
+}
+
 export function createProceduralTextures(maxAnisotropy: number): ProceduralTextureLibrary {
-  const aniso = Math.min(8, Math.max(1, maxAnisotropy));
+  const aniso = Math.min(16, Math.max(1, maxAnisotropy));
   const road = buildRoadTextures(aniso);
   const shoulder = buildShoulderTextures(aniso);
   const canyonRock = buildCanyonRockTextures(aniso);
@@ -710,6 +754,8 @@ export function createProceduralTextures(maxAnisotropy: number): ProceduralTextu
   const softGlow = buildRadialSprite('rgba(255,255,255,1)', 'rgba(255,200,120,0.5)', 'rgba(255,120,20,0)');
   const smokePuff = buildRadialSprite('rgba(190,185,175,0.58)', 'rgba(95,92,88,0.32)', 'rgba(30,28,28,0)');
   const sparkStreak = buildRadialSprite('rgba(255,250,220,1)', 'rgba(255,165,40,0.85)', 'rgba(255,80,0,0)');
+  const contactShadow = buildContactShadow();
+  const repairCross = buildRepairCross();
 
   return {
     road,
@@ -727,6 +773,8 @@ export function createProceduralTextures(maxAnisotropy: number): ProceduralTextu
     softGlow,
     smokePuff,
     sparkStreak,
+    contactShadow,
+    repairCross,
     dispose() {
       for (const s of [road, shoulder, canyonRock, concrete, rustedMetal, carBody, zombieSkin]) {
         s.map.dispose();
@@ -741,6 +789,8 @@ export function createProceduralTextures(maxAnisotropy: number): ProceduralTextu
       softGlow.dispose();
       smokePuff.dispose();
       sparkStreak.dispose();
+      contactShadow.dispose();
+      repairCross.dispose();
     },
   };
 }

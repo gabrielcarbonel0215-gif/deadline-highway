@@ -28,6 +28,8 @@ function makePlayer(): PlayerState {
     rolloverTimer: 0,
     armor: stats.maxArmor,
     maxArmor: stats.maxArmor,
+    repairKits: 1,
+    repairCooldown: 0,
     nitro: stats.nitroCap,
     nitroCap: stats.nitroCap,
     nitroActive: false,
@@ -184,5 +186,65 @@ describe('PhysicsSystem', () => {
     const res = evaluateObstacleCollisions(player, stats, [obstacle], []);
     expect(res.crashes.length).toBe(1);
     expect(res.crashes[0].damage).toBeGreaterThan(20);
+  });
+
+  it('reduces damage and nudges vehicle on glancing edge clip', () => {
+    const pDirect = makePlayer();
+    const pGlance = makePlayer();
+    const makeSedan = (x: number): ObstacleData => ({
+      id: 3,
+      type: 'sedan',
+      x,
+      z: 0,
+      width: 2.1,
+      length: 4.5,
+      height: 1.45,
+      destructible: false,
+      explosive: false,
+      scrapable: true,
+      isSupply: false,
+      color: '#555',
+      active: true,
+      scrapedIds: new Set(),
+      nearMissed: false,
+      hit: false,
+    });
+
+    const direct = evaluateObstacleCollisions(pDirect, stats, [makeSedan(0.1)], []);
+    // crashDist = 2.0*0.44 + 2.1*0.47 = 1.867 => x=1.65 gives overlap ~0.217 (< 0.42 glancing)
+    const glance = evaluateObstacleCollisions(pGlance, stats, [makeSedan(1.65)], []);
+
+    expect(direct.crashes.length).toBe(1);
+    expect(glance.crashes.length).toBe(1);
+    expect(glance.crashes[0].damage).toBeLessThan(direct.crashes[0].damage * 0.55);
+    expect(pGlance.vx).toBeLessThan(0);
+  });
+
+  it('collects repair_kit pickup with generous lane radius', () => {
+    const player = makePlayer();
+    const kit: ObstacleData = {
+      id: 4,
+      type: 'repair_kit',
+      x: 1.9,
+      z: 0,
+      width: 1.35,
+      length: 1.15,
+      height: 0.95,
+      destructible: false,
+      explosive: false,
+      scrapable: false,
+      isSupply: false,
+      isRepair: true,
+      color: '#fff',
+      active: true,
+      scrapedIds: new Set(),
+      nearMissed: false,
+      hit: false,
+    };
+
+    const res = evaluateObstacleCollisions(player, stats, [kit], []);
+    expect(res.repairs.length).toBe(1);
+    expect(res.crashes.length).toBe(0);
+    expect(kit.active).toBe(false);
   });
 });

@@ -63,6 +63,8 @@ export interface HudSnapshot {
   combo: number;
   armor: number;
   maxArmor: number;
+  repairKits: number;
+  repairCooldown: number;
   nitro: number;
   nitroCap: number;
   nitroActive: boolean;
@@ -110,6 +112,7 @@ export class GameEngine {
   private player: PlayerState;
   private derivedStats: DerivedVehicleStats;
   private activeWeaponId: WeaponId;
+  private debugBiomeOverride: number | null = null;
   private currentBiomeIdx = 0;
   private currentBiome: BiomeConfig = BIOMES[0];
 
@@ -130,6 +133,7 @@ export class GameEngine {
   private fpsAccum = 0;
   private garageOrbitAngle = 2.45;
   private wasNitroActive = false;
+  private lastBrake = false;
   private onHudUpdate?: (snap: HudSnapshot) => void;
   private onStateChange?: (state: GameState) => void;
   private hudEmitAccum = 0;
@@ -186,11 +190,28 @@ export class GameEngine {
           this.equipWeapon(id);
         }
       },
+      onRepair: () => {
+        this.useFieldRepair();
+      },
     });
     this.input.applySettings(settings);
     this.audio.setVolume(settings.masterVolume, settings.sfxVolume, settings.muted);
     this.native.setHapticsEnabled(settings.haptics);
     void this.native.init();
+
+    // Optional URL biome selector for QA/visual inspection (e.g. ?debugBiome=storm)
+    if (typeof window !== 'undefined') {
+      const dbg = new URLSearchParams(window.location.search).get('debugBiome');
+      if (dbg) {
+        const idx = BIOMES.findIndex((b) => b.id === dbg);
+        if (idx >= 0) {
+          this.debugBiomeOverride = idx;
+          this.currentBiomeIdx = idx;
+          this.currentBiome = BIOMES[idx];
+          this.vehicleRig.setHeadlightsEnabled(idx >= 1, idx === 2 ? 1.2 : 0.95);
+        }
+      }
+    }
 
     // Wire EventBus to Audio + Haptics + FX
     this.bus.on('SCRAPE_KILL', (e) => {
@@ -218,6 +239,11 @@ export class GameEngine {
     this.bus.on('SUPPLY_COLLECTED', () => {
       this.audio.playSupply();
       void this.native.haptic('medium');
+    });
+    this.bus.on('VEHICLE_REPAIRED', () => {
+      this.audio.playRepair();
+      void this.native.haptic('medium');
+      this.particles.emitRepairBurst(this.player.x, 0.95, 0);
     });
     this.bus.on('DAMAGE_TAKEN', (e) => {
       if (e.source === 'crash') {
@@ -270,6 +296,8 @@ export class GameEngine {
       rolloverTimer: 0,
       armor: this.derivedStats.maxArmor,
       maxArmor: this.derivedStats.maxArmor,
+      repairKits: 1,
+      repairCooldown: 0,
       nitro: this.derivedStats.nitroCap,
       nitroCap: this.derivedStats.nitroCap,
       nitroActive: false,
@@ -298,6 +326,35 @@ export class GameEngine {
       hoodWeight: 0,
       clingingCount: 0,
     };
+  }
+
+  /**
+   * Active field repair: consumes 1 repairKit charge (or 40 run scrap as emergency repair).
+   */
+  useFieldRepair(): boolean {
+    if (this.state !== 'PLAYING') return false;
+    if (this.player.repairCooldown > 0) return false;
+    if (this.player.armor >= this.player.maxArmor) return false;
+
+    if (this.player.repairKits > 0) {
+      this.player.repairKits -= 1;
+    } else if (this.player.scrapEarned >= 40) {
+      this.player.scrapEarned -= 40;
+    } else {
+      return false;
+    }
+
+    const amount = Math.round(this.player.maxArmor * 0.38);
+    this.player.armor = Math.min(this.player.maxArmor, this.player.armor + amount);
+    this.player.repairCooldown = 4.0;
+    this.bus.emit('VEHICLE_REPAIRED', {
+      amount,
+      source: 'field_kit',
+      armor: Math.round(this.player.armor),
+      maxArmor: this.player.maxArmor,
+    });
+    this.emitHudSnapshot();
+    return true;
   }
 
   refreshVehicleVisual(): void {
@@ -344,18 +401,21 @@ export class GameEngine {
     this.director.reset();
 
     this.player = this.createFreshPlayerState();
-    this.currentBiomeIdx = 0;
-    this.currentBiome = BIOMES[0];
+    const startIdx = this.debugBiomeOverride ?? 0;
+    this.currentBiomeIdx = startIdx;
+    this.currentBiome = BIOMES[startIdx];
     this.zombieSpawnTimer = 1.8;
     this.obstacleSpawnTimer = 1.2;
     this.shakeIntensity = 0;
     this.slowMoTimer = 0;
     this.runStartTime = this.time;
     this.wasNitroActive = false;
+    this.lastBrake = false;
 
     this.vehicleRig.root.position.set(0, 0, 0);
     this.vehicleRig.bodyGroup.rotation.set(0, 0, 0);
-    this.vehicleRig.setHeadlightsEnabled(false);
+    this.vehicleRig.setHeadlightsEnabled(startIdx >= 1, startIdx === 2 ? 1.2 : 0.95);
+    this.vehicleRig.setArmorVisual(1, false);
 
     // Spawn an opening row far ahead so the highway immediately looks alive
     const row = this.director.generateObstacleRow(100, 'BUILDUP', 1.0);
@@ -379,12 +439,14 @@ export class GameEngine {
   returnToMenu(): void {
     this.clearZombies();
     this.obstacles.clear();
-    this.currentBiomeIdx = 0;
-    this.currentBiome = BIOMES[0];
+    const startIdx = this.debugBiomeOverride ?? 0;
+    this.currentBiomeIdx = startIdx;
+    this.currentBiome = BIOMES[startIdx];
     this.player = this.createFreshPlayerState();
     this.vehicleRig.root.position.set(0, 0, 0);
     this.vehicleRig.bodyGroup.rotation.set(0, 0, 0);
-    this.vehicleRig.setHeadlightsEnabled(false);
+    this.vehicleRig.setHeadlightsEnabled(startIdx >= 1, startIdx === 2 ? 1.2 : 0.95);
+    this.vehicleRig.setArmorVisual(1, false);
     this.setState('MENU');
   }
 
@@ -541,13 +603,16 @@ export class GameEngine {
     }
 
     const input = this.input.sample();
+    this.lastBrake = input.brake;
     const dir = this.director.update(dt, this.player.distance, this.player.armor / Math.max(1, this.player.maxArmor));
 
-    if (dir.biomeIndex !== this.currentBiomeIdx) {
-      this.currentBiomeIdx = dir.biomeIndex;
-      this.currentBiome = dir.biome;
-      this.vehicleRig.setHeadlightsEnabled(dir.biomeIndex >= 1, dir.biomeIndex === 2 ? 1.2 : 0.95);
-      this.bus.emit('BIOME_CHANGE', { biome: dir.biome.id, index: dir.biomeIndex });
+    const effectiveBiomeIdx = this.debugBiomeOverride ?? dir.biomeIndex;
+    const effectiveBiome = BIOMES[effectiveBiomeIdx];
+    if (effectiveBiomeIdx !== this.currentBiomeIdx) {
+      this.currentBiomeIdx = effectiveBiomeIdx;
+      this.currentBiome = effectiveBiome;
+      this.vehicleRig.setHeadlightsEnabled(effectiveBiomeIdx >= 1, effectiveBiomeIdx === 2 ? 1.2 : 0.95);
+      this.bus.emit('BIOME_CHANGE', { biome: effectiveBiome.id, index: effectiveBiomeIdx });
     }
 
     // Step player vehicle physics
@@ -558,7 +623,7 @@ export class GameEngine {
         steer: input.steer,
         nitro: input.nitro,
         brake: input.brake,
-        biomeSpeedMult: dir.biome.speedMultiplier,
+        biomeSpeedMult: effectiveBiome.speedMultiplier,
         stats: this.derivedStats,
       },
       dt
@@ -646,7 +711,7 @@ export class GameEngine {
     }
 
     // Update road & obstacles
-    this.highway.update(dt, this.player.speed, dir.biome.roadWetness, dir.biome.streetLightIntensity, this.time);
+    this.highway.update(dt, this.player.speed, effectiveBiome.roadWetness, effectiveBiome.streetLightIntensity, this.time);
     this.obstacles.update(dt, this.player.speed, this.time, (fx, fy, fz) => {
       this.particles.emitSmoke(fx, fy, fz, 1, true);
     });
@@ -767,6 +832,25 @@ export class GameEngine {
       });
     }
 
+    for (const rep of col.repairs) {
+      const armorRatio = this.player.armor / Math.max(1, this.player.maxArmor);
+      let armorGain = 0;
+      if (armorRatio > 0.85 && this.player.repairKits < 2) {
+        this.player.repairKits += 1;
+      } else {
+        armorGain = Math.round(this.player.maxArmor * 0.4);
+        this.player.armor = Math.min(this.player.maxArmor, this.player.armor + armorGain);
+        if (this.player.repairKits < 1) this.player.repairKits = 1;
+      }
+      this.particles.emitRepairBurst(rep.x, 0.9, rep.z);
+      this.bus.emit('VEHICLE_REPAIRED', {
+        amount: armorGain,
+        source: 'pickup',
+        armor: Math.round(this.player.armor),
+        maxArmor: this.player.maxArmor,
+      });
+    }
+
     for (const sup of col.supplies) {
       const armorGain = Math.round(this.player.maxArmor * 0.32);
       const ammoGain = Math.round(wStats.magSize * 2.2);
@@ -858,6 +942,12 @@ export class GameEngine {
     this.vehicleRig.muzzleFlashRight.intensity = this.muzzleTimerRight > 0 ? 18 : 0;
     this.vehicleRig.muzzleMeshTop.visible = this.muzzleTimerTop > 0;
     this.vehicleRig.muzzleFlashTop.intensity = this.muzzleTimerTop > 0 ? 22 : 0;
+
+    // Dead Space-style diegetic rear armor bar & brake lights
+    this.vehicleRig.setArmorVisual(
+      this.player.armor / Math.max(1, this.player.maxArmor),
+      this.lastBrake && this.state === 'PLAYING'
+    );
   }
 
   private updateCamera(dt: number): void {
@@ -914,6 +1004,8 @@ export class GameEngine {
       combo: this.player.combo,
       armor: Math.round(this.player.armor),
       maxArmor: this.player.maxArmor,
+      repairKits: this.player.repairKits,
+      repairCooldown: this.player.repairCooldown,
       nitro: this.player.nitro,
       nitroCap: this.player.nitroCap,
       nitroActive: this.player.nitroActive,
@@ -956,6 +1048,12 @@ export class GameEngine {
         if (this.state !== 'PLAYING') break;
       }
       this.updateVehicleVisuals(rawDt);
+      this.particles.emitWheelSpray(
+        this.player.x,
+        this.derivedStats.width * 0.48,
+        this.derivedStats.length * 0.36,
+        this.currentBiome.roadWetness
+      );
       this.particles.update(
         rawDt,
         this.player.speed,
@@ -969,9 +1067,20 @@ export class GameEngine {
         true
       );
     } else if (this.state === 'MENU') {
-      // Gritty dry daylight highway backdrop behind live 3D garage showcase
-      this.highway.update(rawDt, 6.5, 0.24, 0.0, this.time);
-      this.particles.update(rawDt, 6.5, 0.0, 0.15);
+      // Showcase backdrop using active biome (daylight by default, or ?debugBiome override)
+      this.highway.update(
+        rawDt,
+        6.5,
+        this.debugBiomeOverride !== null ? this.currentBiome.roadWetness : 0.24,
+        this.debugBiomeOverride !== null ? this.currentBiome.streetLightIntensity : 0.0,
+        this.time
+      );
+      this.particles.update(
+        rawDt,
+        6.5,
+        this.debugBiomeOverride !== null ? this.currentBiome.rainIntensity : 0.0,
+        0.15
+      );
       this.updateVehicleVisuals(rawDt);
       this.audio.updateAmbient(0.08, false, 0.0, false);
     } else if (this.state === 'GAME_OVER' && this.slowMoTimer > 0) {
@@ -989,7 +1098,8 @@ export class GameEngine {
       this.time,
       this.player.nitroActive && this.state === 'PLAYING' ? 1.0 : 0.0,
       this.player.damageFlash,
-      this.state === 'PLAYING' ? this.player.stability : 0.0
+      this.state === 'PLAYING' ? this.player.stability : 0.0,
+      this.currentBiome.rainIntensity
     );
 
     this.hudEmitAccum += rawDt;

@@ -35,6 +35,7 @@ export class UIManager {
     combo: HTMLElement;
     armorFill: HTMLElement;
     armorVal: HTMLElement;
+    repairBtn: HTMLElement;
     nitroFill: HTMLElement;
     balancePin: HTMLElement;
     ammo: HTMLElement;
@@ -80,6 +81,13 @@ export class UIManager {
     this.engine.bus.on('ROADKILL', (e) => {
       const lang = this.engine.progression.getSettings().language;
       this.showToast(`${lang === 'en' ? 'ROADKILL' : 'ATROPELLO'} · +${e.scrap}`, 'amber');
+    });
+    this.engine.bus.on('VEHICLE_REPAIRED', (e) => {
+      const t = getTranslations(this.engine.progression.getSettings().language);
+      this.showToast(
+        e.amount > 0 ? `${t.repaired} · +${e.amount} HP` : t.repairKitSaved,
+        'green'
+      );
     });
     this.engine.bus.on('GAME_OVER', (e) => {
       this.lastStats = e.stats;
@@ -264,7 +272,7 @@ export class UIManager {
             })
             .join('')
         : `<div class="base-preview">
-            <div class="upg-row"><span class="upg-label">${t.statArmor}</span><div class="pip-row"><span class="bar-mini" style="width:${Math.min(100, Math.round(cfg.baseArmor / 2.4))}%"></span></div></div>
+            <div class="upg-row"><span class="upg-label">${t.statArmor}</span><div class="pip-row"><span class="bar-mini" style="width:${Math.min(100, Math.round((cfg.baseArmor / 380) * 100))}%"></span></div></div>
             <div class="upg-row"><span class="upg-label">${t.statEngine}</span><div class="pip-row"><span class="bar-mini" style="width:${Math.min(100, Math.round((cfg.baseMaxSpeed / 48) * 100))}%"></span></div></div>
             <div class="upg-row"><span class="upg-label">${t.statHandling}</span><div class="pip-row"><span class="bar-mini" style="width:${Math.min(100, Math.round((cfg.baseHandling / 1.4) * 100))}%"></span></div></div>
             <div class="upg-row"><span class="upg-label">${t.statNitro}</span><div class="pip-row"><span class="bar-mini" style="width:${Math.min(100, Math.round((cfg.baseNitroCap / 6.2) * 100))}%"></span></div></div>
@@ -685,6 +693,8 @@ export class UIManager {
             </div>
           </div>
 
+          <button id="btn-repair" class="hud-repair" type="button">+ ${t.repair} (1)</button>
+
           <div class="ammo-box">
             <span class="ammo-wep" id="hud-wep-name">M9</span>
             <span class="ammo-val mono" id="hud-ammo">15 / 140</span>
@@ -723,6 +733,7 @@ export class UIManager {
       combo: this.root.querySelector<HTMLElement>('#hud-combo')!,
       armorFill: this.root.querySelector<HTMLElement>('#hud-armor-fill')!,
       armorVal: this.root.querySelector<HTMLElement>('#hud-armor-val')!,
+      repairBtn: this.root.querySelector<HTMLElement>('#btn-repair')!,
       nitroFill: this.root.querySelector<HTMLElement>('#hud-nitro-fill')!,
       balancePin: this.root.querySelector<HTMLElement>('#hud-balance-pin')!,
       ammo: this.root.querySelector<HTMLElement>('#hud-ammo')!,
@@ -735,6 +746,10 @@ export class UIManager {
       toast: this.root.querySelector<HTMLElement>('#hud-toast')!,
       touchWrap: this.root.querySelector<HTMLElement>('#touch-wrap')!,
     };
+
+    this.root.querySelector('#btn-repair')?.addEventListener('click', () => {
+      this.engine.useFieldRepair();
+    });
 
     this.root.querySelector('#btn-pause')?.addEventListener('click', () => {
       this.click(true);
@@ -786,6 +801,24 @@ export class UIManager {
     this.hudEls.armorFill!.style.width = `${armorPct}%`;
     this.hudEls.armorFill!.classList.toggle('low', armorPct < 30);
     this.hudEls.armorVal!.textContent = `${snap.armor}`;
+
+    const repairBtn = this.hudEls.repairBtn as HTMLButtonElement | undefined;
+    if (repairBtn) {
+      const canKit = snap.repairKits > 0;
+      const canScrap = !canKit && snap.scrapEarned >= 40;
+      const needsHeal = snap.armor < snap.maxArmor;
+      const ready = (canKit || canScrap) && needsHeal && snap.repairCooldown <= 0;
+      repairBtn.disabled = !ready;
+      repairBtn.classList.toggle('disabled', !ready);
+      repairBtn.classList.toggle('pulse', ready && armorPct < 55);
+      if (snap.repairCooldown > 0) {
+        repairBtn.textContent = `${t.repair} (${Math.ceil(snap.repairCooldown)}s)`;
+      } else if (canKit) {
+        repairBtn.textContent = `+ ${t.repair} (${snap.repairKits})`;
+      } else {
+        repairBtn.textContent = `+ ${t.repair} (40)`;
+      }
+    }
 
     const nitroPct = Math.max(0, Math.min(100, (snap.nitro / Math.max(0.1, snap.nitroCap)) * 100));
     this.hudEls.nitroFill!.style.width = `${nitroPct}%`;

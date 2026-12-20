@@ -22,18 +22,26 @@ export class InputManager {
 
   private onPause?: () => void;
   private onWeaponHotkey?: (slot: number) => void;
+  private onRepair?: () => void;
   private boundKeyDown: (e: KeyboardEvent) => void;
   private boundKeyUp: (e: KeyboardEvent) => void;
   private boundOrientation: (e: DeviceOrientationEvent) => void;
 
-  constructor(callbacks: { onPause?: () => void; onWeaponHotkey?: (slot: number) => void }) {
+  constructor(callbacks: {
+    onPause?: () => void;
+    onWeaponHotkey?: (slot: number) => void;
+    onRepair?: () => void;
+  }) {
     this.onPause = callbacks.onPause;
     this.onWeaponHotkey = callbacks.onWeaponHotkey;
+    this.onRepair = callbacks.onRepair;
 
     this.boundKeyDown = (e) => {
       this.keys.add(e.code);
       if (e.code === 'Escape' || e.code === 'KeyP') {
         this.onPause?.();
+      } else if (e.code === 'KeyR' && !e.repeat) {
+        this.onRepair?.();
       } else if (e.code.startsWith('Digit')) {
         const n = Number(e.code.replace('Digit', ''));
         if (n >= 1 && n <= 5) this.onWeaponHotkey?.(n - 1);

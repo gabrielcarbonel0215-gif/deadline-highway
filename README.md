@@ -4,6 +4,13 @@ Sucesor espiritual moderno de *Zombie Highway* construido en **WebGL2 PBR (Three
 
 ![Icono Deadline Highway](public/icon-512.png)
 
+## Novedades v1.2.0 (Nitidez PC, Lluvia Realista y Sistema de Reparación)
+
+- **Resolución Nativa & Nitidez AMD FidelityFX CAS**: Sincronización real de `devicePixelRatio` en `EffectComposer`, render target WebGL2 `HalfFloatType` con **MSAA 4x** (capado de forma segura al soporte del dispositivo), anisotropía **16x** y pase de nitidez adaptativa CAS + etalonaje fílmico (*split-tone*).
+- **Atmósfera y Detalle Estilo PC (*Days Gone / GTA IV-V / Dead Space*)**: Sombras de oclusión ambiental (AO) bajo el vehículo, obstáculos y zombis; pinos del noroeste del Pacífico; postes eléctricos con cables catenarios continuos; ojos de gato reflectantes ámbar; matrícula trasera y **barra de armadura diegética** integrada en la trasera del vehículo; señalización vial con retroiluminación sutil legible en tormenta.
+- **Lluvia Realista**: Se sustituyeron los trazos azules gruesos por **550 cintas translúcidas plateadas instanciadas**, anillos finos de salpicadura en el asfalto mojado, rocío tras los neumáticos traseros y gotas sutiles en los bordes de la lente.
+- **Sistema de Reparación y Balance de Daño**: Mayor armadura base (`180–360 HP`), menor DPS de zombis aferrados, mitigación de daño en roces laterales (*glancing hits*), aparición frecuente de **botiquines de reparación (`repair_kit`)** en carriles seguros y botón activo **`+ REPARAR (N)`** / tecla **`R`** (usa kits o 40 de chatarra de emergencia) con SFX mecánico y chispas verdes.
+
 ## Novedades v1.1.0 (Edición 2026)
 
 - **Modelado 3D Esculpido (Cero "cajas")**: Carrocerías *lofted* multi-sección con cabina cónica (*tumblehome*), neumáticos curvos `LatheGeometry` con discos de freno y pinzas, jaula antivuelco tubular, zombis anatómicos de 12 articulaciones (cráneo esculpido + mandíbula móvil + extremidades orgánicas), barreras New Jersey inclinadas, tambores acanalados, autobuses abovedados y terreno continuo FBM estratificado sin costuras con árboles secos ramificados.
@@ -16,7 +23,7 @@ Sucesor espiritual moderno de *Zombie Highway* construido en **WebGL2 PBR (Three
 
 ## Instalación del APK en Android
 
-1. Descarga `DeadlineHighway-v1.1.0.apk` desde **Google Drive** (enlazado en la sección **Releases** de este repositorio).
+1. Descarga `DeadlineHighway-v1.2.0.apk` desde **Google Drive** (enlazado en la sección **Releases** de este repositorio).
 2. En tu teléfono Android, abre el archivo descargado.
 3. Si el sistema lo solicita, permite **"Instalar aplicaciones desconocidas"** para tu navegador o gestor de archivos.
 4. Instala y abre **Deadline Highway**. El juego funciona 100% offline en orientación horizontal (landscape).
