@@ -120,35 +120,36 @@ function getCachedGeos(archetype: ZombieArchetype): CachedZombieGeos {
   const isRiot = archetype === 'riot';
   const isVolatile = archetype === 'volatile';
 
-  const shoulderW = isBrute ? 0.31 : isRiot ? 0.25 : 0.22;
-  const waistW = isBrute ? 0.22 : 0.155;
-  const torsoH = isBrute ? 0.62 : 0.56;
-  const torsoD = isBrute ? 0.2 : 0.15;
+  const shoulderW = isBrute ? 0.34 : isRiot ? 0.27 : isLeaper ? 0.21 : 0.235;
+  const waistW = isBrute ? 0.23 : isLeaper ? 0.14 : 0.155;
+  const torsoH = isBrute ? 0.64 : isLeaper ? 0.56 : 0.59;
+  const torsoD = isBrute ? 0.22 : isLeaper ? 0.14 : 0.155;
 
-  const hipGeo = new THREE.SphereGeometry(waistW * 0.95, 10, 8);
-  hipGeo.scale(1.12, 0.72, 0.9);
-  const torsoGeo = buildSculptedTorso(torsoH, shoulderW, waistW, torsoD, isLeaper ? 0.095 : 0.06);
-  const neckGeo = new THREE.CylinderGeometry(0.062, 0.075, 0.12, 8);
+  const hipGeo = new THREE.SphereGeometry(waistW * 0.92, 10, 8);
+  hipGeo.scale(1.1, 0.7, 0.88);
+  const torsoGeo = buildSculptedTorso(torsoH, shoulderW, waistW, torsoD, isLeaper ? 0.11 : 0.055);
+  const neckGeo = new THREE.CylinderGeometry(0.052, 0.068, 0.13, 8);
   const skullGeo = buildSculptedSkull();
-  const jawGeo = new THREE.SphereGeometry(0.095, 10, 7);
-  jawGeo.scale(0.88, 0.52, 1.08);
-  const eyeGeo = new THREE.SphereGeometry(0.018, 6, 5);
+  skullGeo.scale(0.88, 0.94, 0.9);
+  const jawGeo = new THREE.SphereGeometry(0.082, 10, 7);
+  jawGeo.scale(0.86, 0.5, 1.04);
+  const eyeGeo = new THREE.SphereGeometry(0.016, 6, 5);
 
-  const upperArmLen = isLeaper ? 0.36 : isBrute ? 0.38 : 0.31;
-  const foreArmLen = isLeaper ? 0.34 : isBrute ? 0.35 : 0.29;
-  const armR = isBrute ? 0.088 : 0.056;
-  const upperArmGeo = buildOrganicLimb(upperArmLen, armR * 1.15, armR, armR * 0.78, 9);
-  const foreArmGeo = buildOrganicLimb(foreArmLen, armR * 0.84, armR * 0.72, armR * 0.56, 9);
-  const handGeo = new THREE.SphereGeometry(armR * 0.78, 7, 5);
-  handGeo.scale(0.8, 1.35, 0.55);
+  const upperArmLen = isLeaper ? 0.4 : isBrute ? 0.41 : 0.34;
+  const foreArmLen = isLeaper ? 0.38 : isBrute ? 0.37 : 0.31;
+  const armR = isBrute ? 0.094 : isLeaper ? 0.048 : 0.054;
+  const upperArmGeo = buildOrganicLimb(upperArmLen, armR * 1.16, armR, armR * 0.76, 9);
+  const foreArmGeo = buildOrganicLimb(foreArmLen, armR * 0.82, armR * 0.7, armR * 0.54, 9);
+  const handGeo = new THREE.SphereGeometry(armR * 0.74, 7, 5);
+  handGeo.scale(0.78, 1.38, 0.52);
 
-  const thighLen = isBrute ? 0.43 : 0.4;
-  const shinLen = isBrute ? 0.42 : 0.4;
-  const legR = isBrute ? 0.105 : 0.074;
-  const thighGeo = buildOrganicLimb(thighLen, legR * 1.18, legR, legR * 0.76, 9);
-  const shinGeo = buildOrganicLimb(shinLen, legR * 0.78, legR * 0.84, legR * 0.62, 9);
-  const bootGeo = new THREE.SphereGeometry(0.088, 8, 6);
-  bootGeo.scale(0.82, 0.62, 1.65);
+  const thighLen = isBrute ? 0.46 : isLeaper ? 0.45 : 0.44;
+  const shinLen = isBrute ? 0.45 : isLeaper ? 0.44 : 0.43;
+  const legR = isBrute ? 0.11 : isLeaper ? 0.064 : 0.072;
+  const thighGeo = buildOrganicLimb(thighLen, legR * 1.2, legR, legR * 0.74, 9);
+  const shinGeo = buildOrganicLimb(shinLen, legR * 0.76, legR * 0.84, legR * 0.6, 9);
+  const bootGeo = new THREE.SphereGeometry(0.084, 8, 6);
+  bootGeo.scale(0.8, 0.6, 1.68);
 
   const entry: CachedZombieGeos = {
     shoulderW,
@@ -237,7 +238,7 @@ export function buildZombieRig(
 
   // Pelvis root
   const pelvis = new THREE.Group();
-  pelvis.position.y = 0.84;
+  pelvis.position.y = 0.9;
   root.add(pelvis);
 
   const hipMesh = new THREE.Mesh(g.hipGeo, clothMat);
@@ -246,7 +247,7 @@ export function buildZombieRig(
 
   // Sculpted hunched torso
   const torso = new THREE.Group();
-  torso.position.y = 0.3;
+  torso.position.y = 0.32;
   pelvis.add(torso);
 
   const torsoMesh = new THREE.Mesh(g.torsoGeo, clothMat);

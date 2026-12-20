@@ -144,16 +144,18 @@ export function stepZombieLogic(z: ZombieData, ctx: ZombieStepContext): ZombieSt
     const approachSpeed = Math.max(6, ctx.playerSpeed - runForward);
     z.z += approachSpeed * dt;
 
-    // Move laterally to intercept predicted vehicle corridor
-    const desiredX =
-      z.archetype === 'leaper' && z.side === 'hood'
+    // Move laterally to intercept only when close enough for a readable ambush (z >= -46)
+    const inAmbushRange = z.z >= -46;
+    const desiredX = !inAmbushRange
+      ? z.x
+      : z.archetype === 'leaper' && z.side === 'hood'
         ? ctx.playerX
         : z.x <= ctx.playerX
-          ? ctx.playerX - halfW - 1.35
-          : ctx.playerX + halfW + 1.35;
+          ? ctx.playerX - halfW - 1.25
+          : ctx.playerX + halfW + 1.25;
 
     const dx = desiredX - z.x;
-    const maxLatSpeed = z.stunTimer > 0 ? 1.5 : z.archetype === 'leaper' ? 8.2 : z.archetype === 'brute' ? 4.4 : 6.4;
+    const maxLatSpeed = z.stunTimer > 0 ? 1.4 : z.archetype === 'leaper' ? 7.6 : z.archetype === 'brute' ? 4.2 : 5.8;
     const stepX = Math.sign(dx) * Math.min(Math.abs(dx), maxLatSpeed * dt);
     z.x += stepX;
 
@@ -161,7 +163,7 @@ export function stepZombieLogic(z: ZombieData, ctx: ZombieStepContext): ZombieSt
     z.facingYaw = Math.atan2(dx, Math.max(2.0, -z.z));
 
     // Frontal ROADKILL check when car bumper rams grounded zombie dead-center
-    if (z.z >= -halfL - 0.55 && z.z <= -halfL + 1.15 && Math.abs(z.x - ctx.playerX) < halfW * 0.72) {
+    if (z.z >= -halfL - 0.55 && z.z <= -halfL + 1.15 && Math.abs(z.x - ctx.playerX) < halfW * 0.78) {
       const canSquish =
         z.archetype === 'runner' ||
         z.archetype === 'volatile' ||
@@ -173,13 +175,13 @@ export function stepZombieLogic(z: ZombieData, ctx: ZombieStepContext): ZombieSt
       }
     }
 
-    // Trigger logical crouch-and-leap ONLY when genuinely in jump range
+    // Trigger logical crouch-and-leap ONLY when genuinely in believable lunge range
     const dxCenter = z.x - ctx.playerX;
     const absDx = Math.abs(dxCenter);
     const canHoodLeap =
-      z.archetype === 'leaper' && z.z >= -16.5 && z.z <= -6.5 && absDx <= 2.15;
+      z.archetype === 'leaper' && z.z >= -11.0 && z.z <= -4.5 && absDx <= 2.0;
     const canSideLeap =
-      z.z >= -13.5 && z.z <= -3.2 && absDx >= halfW + 0.35 && absDx <= halfW + 4.4;
+      z.z >= -8.8 && z.z <= -2.2 && absDx >= halfW + 0.3 && absDx <= halfW + 3.6;
 
     if (canHoodLeap || canSideLeap) {
       // STRICT SIDE CONSISTENCY: never cross through the car!
@@ -194,7 +196,7 @@ export function stepZombieLogic(z: ZombieData, ctx: ZombieStepContext): ZombieSt
         z.side = targetSide;
         z.slot = slot;
         z.state = 'CROUCHING';
-        z.crouchTimer = 0.14;
+        z.crouchTimer = z.side === 'hood' ? 0.3 : 0.26;
         z.facingYaw = Math.atan2(ctx.playerX - z.x, Math.max(0.5, -z.z));
         return { kind: 'crouch', zombie: z };
       }
@@ -205,7 +207,7 @@ export function stepZombieLogic(z: ZombieData, ctx: ZombieStepContext): ZombieSt
   }
 
   if (z.state === 'CROUCHING') {
-    // Keep riding the road scroll briefly while coiling legs
+    // Keep riding the road scroll briefly while coiling legs (readable telegraph)
     z.z += Math.max(5, ctx.playerSpeed - 5.0) * dt * 0.55;
     z.facingYaw = Math.atan2(ctx.playerX - z.x, Math.max(0.5, -z.z));
     z.crouchTimer -= dt;
@@ -217,8 +219,8 @@ export function stepZombieLogic(z: ZombieData, ctx: ZombieStepContext): ZombieSt
       z.leapStartZ = z.z;
       z.leapTargetX = ctx.playerX + localAnchor.x;
       z.leapElapsed = 0;
-      z.leapDuration = z.side === 'hood' ? 0.42 : 0.34;
-      z.leapPeakY = z.side === 'hood' ? 1.85 : 1.3;
+      z.leapDuration = z.side === 'hood' ? 0.44 : 0.36;
+      z.leapPeakY = z.side === 'hood' ? 1.65 : 1.15;
     }
     return null;
   }
@@ -231,8 +233,8 @@ export function stepZombieLogic(z: ZombieData, ctx: ZombieStepContext): ZombieSt
     // Only minimal mid-air tracking so a sharp player dodge genuinely escapes!
     const currentAnchorX = ctx.playerX + localAnchor.x;
     const trackDiff = currentAnchorX - z.leapTargetX;
-    const clampedTrack = Math.sign(trackDiff) * Math.min(Math.abs(trackDiff), 0.85);
-    const effectiveTargetX = z.leapTargetX + clampedTrack * 0.4;
+    const clampedTrack = Math.sign(trackDiff) * Math.min(Math.abs(trackDiff), 0.7);
+    const effectiveTargetX = z.leapTargetX + clampedTrack * 0.35;
 
     z.x = z.leapStartX + (effectiveTargetX - z.leapStartX) * u;
     z.z = z.leapStartZ + (localAnchor.z - z.leapStartZ) * u;
@@ -243,7 +245,7 @@ export function stepZombieLogic(z: ZombieData, ctx: ZombieStepContext): ZombieSt
 
     if (u >= 1) {
       const missDist = Math.abs(z.x - currentAnchorX);
-      if (missDist <= 1.25) {
+      if (missDist <= 0.98) {
         z.state = 'CLINGING';
         z.clingTime = 0;
         z.missed = false;
