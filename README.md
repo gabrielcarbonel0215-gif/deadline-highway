@@ -4,6 +4,19 @@ Sucesor espiritual moderno de *Zombie Highway* construido en **WebGL2 PBR (Three
 
 ![Icono Deadline Highway](public/icon-512.png)
 
+## Novedades v1.7.0 (Arranque Instantáneo sin Lag, Alta Velocidad y Control Ágil)
+
+- **Arranque sin Lag y Cero Tirones al Spawnear**:
+  - Texturas PBR 4x más ligeras al iniciar (`buildRoadTextures` `1024 → 512`, secundarias `512 → 256` con coordenadas escaladas proporcionalmente).
+  - `PostFX` (`EffectComposer`, `UnrealBloomPass` y `HalfFloatType`) ahora se inicializa de forma diferida **solo** en preset `ULTRA`; en `HIGH` y `PERFORMANCE` el arranque no reserva FBOs ni compila shaders extra.
+  - **Caché de geometrías y materiales** en `ZombieBuilder.ts` (`prewarmZombieCache`) y **obstáculos compartidos con ruedas ligeras de 2 mallas** en `ObstacleManager.ts` (reemplaza `MeshPhysicalMaterial` y `buildCarWheel` de 15 mallas por vehículo estacionado).
+  - **Pre-compilación de shaders WebGL2** (`renderer.compile`) al arrancar con un grupo temporal fuera de cámara.
+- **Alta Velocidad desde el Primer Segundo**:
+  - Las partidas arrancan lanzadas al **94% de la velocidad máxima** (`~162–194 km/h` base según vehículo, `interceptor: 48`, `nomad: 45`, `viper: 54`, `titan: 48`) con **2 filas escalonadas de tráfico** pre-generadas (`z = -105` y `-165`), timers iniciales más ágiles y FOV de crucero ampliado (`63°+`).
+- **Control Móvil Ágil y Pad Deslizante Unificado**:
+  - Nuevo **`#steer-pad` táctil unificado** (`210×92 px`, compacto en móviles horizontales `186×84 px` junto al HUD reducido para cero solapamiento) con `setPointerCapture` y `touch-action: none` para tocar o deslizar continuamente izquierda↔derecha sin perder el toque.
+  - Respuesta de dirección 2.5x más viva (`InputManager.ts`), cambio instantáneo de sentido (`0.72`), inclinación de giroscopio más cómoda (`±20°`), mayor `headingRate` (`18.5`) y agarre lateral (`11.0`) manteniendo el balanceo bajo (`3°–5°`).
+
 ## Novedades v1.6.0 (El Mecánico del Yermo — Compañero estilo Mad Max)
 
 - **Compañero 3D Esculpido sobre el Vehículo (`CompanionBuilder.ts`)**: Personaje jorobado estilo Chumbucket (*Mad Max*) sentado en una **montura tubular de acero soldada** en la parte trasera de los 4 vehículos (*V8 Interceptor* entre los tanques dobles ampliados, *Nomad 4x4* en la baca con llanta de refacción en la compuerta trasera, *Viper GT-X* en la cubierta trasera y *Titan War-Rig* en la caja). Incluye torso/cráneo esculpidos, chaleco de cuero, gafas de soldar de latón ámbar, gorro de cuero, joroba asimétrica y **bufanda carmesí articulada** que ondea con la velocidad.
@@ -60,7 +73,7 @@ Sucesor espiritual moderno de *Zombie Highway* construido en **WebGL2 PBR (Three
 
 ## Instalación del APK en Android
 
-1. Descarga `DeadlineHighway-v1.6.0.apk` desde **Google Drive** (enlazado en la sección **Releases** de este repositorio).
+1. Descarga `DeadlineHighway-v1.7.0.apk` desde **Google Drive** (enlazado en la sección **Releases** de este repositorio).
 2. En tu teléfono Android, abre el archivo descargado.
 3. Si el sistema lo solicita, permite **"Instalar aplicaciones desconocidas"** para tu navegador o gestor de archivos.
 4. Instala y abre **Deadline Highway**. El juego funciona 100% offline en orientación horizontal (landscape).

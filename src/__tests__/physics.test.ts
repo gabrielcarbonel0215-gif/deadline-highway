@@ -348,6 +348,28 @@ describe('PhysicsSystem', () => {
     expect(Math.abs(player.stability)).toBeLessThan(0.001);
   });
 
+  it('achieves agile lane-change agility (crosses 3.5m lane in < 0.38s)', () => {
+    const player = makePlayer();
+    player.speed = Math.round(stats.maxSpeed * 0.94);
+    let maxRoll = 0;
+    let timeToCross = Infinity;
+    for (let i = 1; i <= 40; i++) {
+      stepPlayerPhysics(
+        player,
+        [],
+        { steer: 1, nitro: false, brake: false, biomeSpeedMult: 1, stats },
+        1 / 60
+      );
+      if (Math.abs(player.roll) > maxRoll) maxRoll = Math.abs(player.roll);
+      if (player.x >= 3.5) {
+        timeToCross = i / 60;
+        break;
+      }
+    }
+    expect(timeToCross).toBeLessThan(0.38);
+    expect(maxRoll).toBeLessThan(0.12);
+  });
+
   it('squats rear on Nitro (+pitch) and dives nose on braking/crash (-pitch & -suspY)', () => {
     const pNitro = makePlayer();
     for (let i = 0; i < 20; i++) {

@@ -131,24 +131,24 @@ export function stepPlayerPhysics(
   }
 
   player.targetSpeed = targetSpeed;
-  const accelRate = player.nitroActive ? 22 : input.brake ? 20 : 10;
+  const accelRate = player.nitroActive ? 24 : input.brake ? 22 : 14;
   player.speed += (targetSpeed - player.speed) * clamp(accelRate * dt, 0, 1);
 
-  // Bicycle-model steering: front heading pivots FIRST, rear & lateral velocity follow with grip inertia
+  // Bicycle-model steering: agile front turn-in, rear & lateral velocity follow with crisp grip
   const wetness = input.roadWetness ?? 0;
   const zombieNetPull = (weights.rightWeight - weights.leftWeight) * (1.28 / stats.stability);
-  const maxHeading = 0.36 * clamp(stats.handling, 0.85, 1.3);
+  const maxHeading = 0.38 * clamp(stats.handling, 0.88, 1.32);
   // Right-hand rule (+Y up): steering RIGHT (steer > 0) turns -Z nose RIGHT -> heading < 0
   const targetHeading = -input.steer * maxHeading;
-  const headingRate = Math.abs(input.steer) > 0.05 ? 13.5 : 9.5;
+  const headingRate = Math.abs(input.steer) > 0.05 ? 18.5 : 14.5;
   player.heading += (targetHeading - player.heading) * clamp(headingRate * dt, 0, 1);
 
   const headingLatSpeed =
     -Math.sin(player.heading) *
-    Math.max(34, player.speed * 0.92) *
-    (0.86 + 0.14 * stats.handling);
+    Math.max(44, player.speed * 0.94) *
+    (0.88 + 0.12 * stats.handling);
   const targetVx = headingLatSpeed + zombieNetPull * 0.65;
-  const grip = (player.nitroActive ? 6.8 : 7.8) * (1 - wetness * 0.24) * (0.72 + 0.28 * stats.handling);
+  const grip = (player.nitroActive ? 9.8 : 11.0) * (1 - wetness * 0.18) * (0.76 + 0.24 * stats.handling);
   player.vx += (targetVx - player.vx) * clamp(grip * dt, 0, 1);
 
   player.x += player.vx * dt;
@@ -208,7 +208,7 @@ export function stepPlayerPhysics(
   const latAccel = clamp((player.vx - prevVx) / Math.max(0.001, dt), -36, 36);
   const absStab = Math.abs(player.stability);
   const zombieRoll = -Math.sign(player.stability) * Math.pow(absStab, 1.3) * 0.24;
-  const cornerRoll = input.steer * 0.042 + clamp(latAccel * 0.0022, -0.042, 0.042);
+  const cornerRoll = input.steer * 0.042 + clamp(latAccel * 0.0018, -0.042, 0.042);
   const targetRoll = clamp(zombieRoll + cornerRoll, -0.25, 0.25);
   const rollAccel = (targetRoll - player.roll) * 68 - player.rollVel * 6.8;
   player.rollVel += rollAccel * dt;

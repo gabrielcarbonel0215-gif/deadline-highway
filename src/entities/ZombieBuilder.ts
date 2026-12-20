@@ -29,14 +29,192 @@ export interface ZombieRig {
   dispose(): void;
 }
 
+interface CachedZombieGeos {
+  shoulderW: number;
+  waistW: number;
+  torsoH: number;
+  upperArmLen: number;
+  foreArmLen: number;
+  thighLen: number;
+  shinLen: number;
+  hipGeo: THREE.BufferGeometry;
+  torsoGeo: THREE.BufferGeometry;
+  neckGeo: THREE.BufferGeometry;
+  skullGeo: THREE.BufferGeometry;
+  jawGeo: THREE.BufferGeometry;
+  eyeGeo: THREE.BufferGeometry;
+  upperArmGeo: THREE.BufferGeometry;
+  foreArmGeo: THREE.BufferGeometry;
+  handGeo: THREE.BufferGeometry;
+  thighGeo: THREE.BufferGeometry;
+  shinGeo: THREE.BufferGeometry;
+  bootGeo: THREE.BufferGeometry;
+  vestGeo?: THREE.BufferGeometry;
+  sacGeos?: THREE.BufferGeometry[];
+  padGeo?: THREE.BufferGeometry;
+  helmetGeo?: THREE.BufferGeometry;
+  visorGeo?: THREE.BufferGeometry;
+}
+
+const geoCache = new Map<ZombieArchetype, CachedZombieGeos>();
+let sharedShadowGeo: THREE.PlaneGeometry | null = null;
+let sharedShadowMat: THREE.MeshBasicMaterial | null = null;
+let sharedBootMat: THREE.MeshStandardMaterial | null = null;
+let sharedVestMat: THREE.MeshStandardMaterial | null = null;
+let sharedSacMat: THREE.MeshStandardMaterial | null = null;
+let sharedHelmetMat: THREE.MeshStandardMaterial | null = null;
+let sharedVisorMat: THREE.MeshPhysicalMaterial | null = null;
+
+function ensureSharedMats(textures: ProceduralTextureLibrary): void {
+  if (!sharedShadowGeo) {
+    sharedShadowGeo = new THREE.PlaneGeometry(0.92, 0.92);
+    sharedShadowGeo.rotateX(-Math.PI / 2);
+  }
+  if (!sharedShadowMat) {
+    sharedShadowMat = new THREE.MeshBasicMaterial({
+      map: textures.contactShadow,
+      transparent: true,
+      opacity: 0.72,
+      depthWrite: false,
+    });
+  }
+  if (!sharedBootMat) {
+    sharedBootMat = new THREE.MeshStandardMaterial({
+      color: 0x1d1a18,
+      roughness: 0.88,
+      metalness: 0.1,
+    });
+  }
+  if (!sharedVestMat) {
+    sharedVestMat = new THREE.MeshStandardMaterial({ color: 0x222831, roughness: 0.48, metalness: 0.55 });
+  }
+  if (!sharedSacMat) {
+    sharedSacMat = new THREE.MeshStandardMaterial({
+      color: 0x7da42b,
+      emissive: 0x65a30d,
+      emissiveIntensity: 0.65,
+      roughness: 0.35,
+    });
+  }
+  if (!sharedHelmetMat) {
+    sharedHelmetMat = new THREE.MeshStandardMaterial({ color: 0x192028, roughness: 0.32, metalness: 0.68 });
+  }
+  if (!sharedVisorMat) {
+    sharedVisorMat = new THREE.MeshPhysicalMaterial({
+      color: 0x0a1017,
+      roughness: 0.08,
+      clearcoat: 1.0,
+      transparent: true,
+      opacity: 0.85,
+      side: THREE.DoubleSide,
+    });
+  }
+}
+
+function getCachedGeos(archetype: ZombieArchetype): CachedZombieGeos {
+  const existing = geoCache.get(archetype);
+  if (existing) return existing;
+
+  const isBrute = archetype === 'brute';
+  const isLeaper = archetype === 'leaper';
+  const isRiot = archetype === 'riot';
+  const isVolatile = archetype === 'volatile';
+
+  const shoulderW = isBrute ? 0.31 : isRiot ? 0.25 : 0.22;
+  const waistW = isBrute ? 0.22 : 0.155;
+  const torsoH = isBrute ? 0.62 : 0.56;
+  const torsoD = isBrute ? 0.2 : 0.15;
+
+  const hipGeo = new THREE.SphereGeometry(waistW * 0.95, 10, 8);
+  hipGeo.scale(1.12, 0.72, 0.9);
+  const torsoGeo = buildSculptedTorso(torsoH, shoulderW, waistW, torsoD, isLeaper ? 0.095 : 0.06);
+  const neckGeo = new THREE.CylinderGeometry(0.062, 0.075, 0.12, 8);
+  const skullGeo = buildSculptedSkull();
+  const jawGeo = new THREE.SphereGeometry(0.095, 10, 7);
+  jawGeo.scale(0.88, 0.52, 1.08);
+  const eyeGeo = new THREE.SphereGeometry(0.018, 6, 5);
+
+  const upperArmLen = isLeaper ? 0.36 : isBrute ? 0.38 : 0.31;
+  const foreArmLen = isLeaper ? 0.34 : isBrute ? 0.35 : 0.29;
+  const armR = isBrute ? 0.088 : 0.056;
+  const upperArmGeo = buildOrganicLimb(upperArmLen, armR * 1.15, armR, armR * 0.78, 9);
+  const foreArmGeo = buildOrganicLimb(foreArmLen, armR * 0.84, armR * 0.72, armR * 0.56, 9);
+  const handGeo = new THREE.SphereGeometry(armR * 0.78, 7, 5);
+  handGeo.scale(0.8, 1.35, 0.55);
+
+  const thighLen = isBrute ? 0.43 : 0.4;
+  const shinLen = isBrute ? 0.42 : 0.4;
+  const legR = isBrute ? 0.105 : 0.074;
+  const thighGeo = buildOrganicLimb(thighLen, legR * 1.18, legR, legR * 0.76, 9);
+  const shinGeo = buildOrganicLimb(shinLen, legR * 0.78, legR * 0.84, legR * 0.62, 9);
+  const bootGeo = new THREE.SphereGeometry(0.088, 8, 6);
+  bootGeo.scale(0.82, 0.62, 1.65);
+
+  const entry: CachedZombieGeos = {
+    shoulderW,
+    waistW,
+    torsoH,
+    upperArmLen,
+    foreArmLen,
+    thighLen,
+    shinLen,
+    hipGeo,
+    torsoGeo,
+    neckGeo,
+    skullGeo,
+    jawGeo,
+    eyeGeo,
+    upperArmGeo,
+    foreArmGeo,
+    handGeo,
+    thighGeo,
+    shinGeo,
+    bootGeo,
+  };
+
+  if (isRiot) {
+    const vestGeo = new THREE.SphereGeometry(shoulderW * 0.96, 12, 8, 0, Math.PI * 2, 0.35, 1.5);
+    vestGeo.scale(1.06, 1.12, 0.78);
+    entry.vestGeo = vestGeo;
+    entry.helmetGeo = new THREE.SphereGeometry(0.165, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.62);
+    entry.visorGeo = new THREE.CylinderGeometry(0.16, 0.155, 0.11, 12, 1, true, -Math.PI * 0.35, Math.PI * 0.7);
+  } else if (isVolatile) {
+    entry.sacGeos = [0.08, 0.07, 0.095, 0.065].map((sr) => {
+      const g = new THREE.SphereGeometry(sr, 8, 6);
+      g.scale(1.15, 0.85, 0.9);
+      return g;
+    });
+  } else if (isBrute) {
+    const padGeo = new THREE.SphereGeometry(0.16, 10, 8);
+    padGeo.scale(1.15, 0.82, 0.95);
+    entry.padGeo = padGeo;
+  }
+
+  geoCache.set(archetype, entry);
+  return entry;
+}
+
+/**
+ * Pre-generates all sculpted zombie geometry caches & shared materials at startup
+ * so spawning zombies mid-run causes zero vertex-generation spikes.
+ */
+export function prewarmZombieCache(textures: ProceduralTextureLibrary): void {
+  ensureSharedMats(textures);
+  const archetypes = Object.keys(ZOMBIES) as ZombieArchetype[];
+  for (const a of archetypes) getCachedGeos(a);
+}
+
 export function buildZombieRig(
   archetype: ZombieArchetype,
   textures: ProceduralTextureLibrary
 ): ZombieRig {
+  ensureSharedMats(textures);
+  const g = getCachedGeos(archetype);
   const cfg = ZOMBIES[archetype];
   const root = new THREE.Group();
   root.scale.setScalar(cfg.scale);
 
+  // Only skin, cloth, and eye materials are per-instance (for hit-flash / EMP tinting)
   const skinMat = new THREE.MeshStandardMaterial({
     color: cfg.skinColor,
     map: textures.zombieSkin.map,
@@ -53,34 +231,16 @@ export function buildZombieRig(
     metalness: archetype === 'riot' ? 0.35 : 0.05,
   });
 
-  const darkBootMat = new THREE.MeshStandardMaterial({
-    color: 0x1d1a18,
-    roughness: 0.88,
-    metalness: 0.1,
-  });
-
   const eyeMat = new THREE.MeshBasicMaterial({
     color: cfg.eyeColor,
   });
-
-  const isBrute = archetype === 'brute';
-  const isLeaper = archetype === 'leaper';
-  const isRiot = archetype === 'riot';
-  const isVolatile = archetype === 'volatile';
-
-  const shoulderW = isBrute ? 0.31 : isRiot ? 0.25 : 0.22;
-  const waistW = isBrute ? 0.22 : 0.155;
-  const torsoH = isBrute ? 0.62 : 0.56;
-  const torsoD = isBrute ? 0.2 : 0.15;
 
   // Pelvis root
   const pelvis = new THREE.Group();
   pelvis.position.y = 0.84;
   root.add(pelvis);
 
-  const hipGeo = new THREE.SphereGeometry(waistW * 0.95, 12, 10);
-  hipGeo.scale(1.12, 0.72, 0.9);
-  const hipMesh = new THREE.Mesh(hipGeo, clothMat);
+  const hipMesh = new THREE.Mesh(g.hipGeo, clothMat);
   hipMesh.castShadow = true;
   pelvis.add(hipMesh);
 
@@ -89,119 +249,91 @@ export function buildZombieRig(
   torso.position.y = 0.3;
   pelvis.add(torso);
 
-  const torsoGeo = buildSculptedTorso(torsoH, shoulderW, waistW, torsoD, isLeaper ? 0.095 : 0.06);
-  const torsoMesh = new THREE.Mesh(torsoGeo, clothMat);
+  const torsoMesh = new THREE.Mesh(g.torsoGeo, clothMat);
   torsoMesh.castShadow = true;
   torso.add(torsoMesh);
 
-  // Archetype organic silhouette details (zero cubes!)
-  if (isRiot) {
-    const vestMat = new THREE.MeshStandardMaterial({ color: 0x222831, roughness: 0.48, metalness: 0.55 });
-    const vestGeo = new THREE.SphereGeometry(shoulderW * 0.96, 14, 10, 0, Math.PI * 2, 0.35, 1.5);
-    vestGeo.scale(1.06, 1.12, 0.78);
-    const vest = new THREE.Mesh(vestGeo, vestMat);
+  // Archetype organic silhouette details (cached geometries & shared materials)
+  if (archetype === 'riot' && g.vestGeo) {
+    const vest = new THREE.Mesh(g.vestGeo, sharedVestMat!);
     vest.position.set(0, 0.04, 0.03);
     torso.add(vest);
-  } else if (isVolatile) {
-    // Organic asymmetric glowing pustule sacs (controlled intensity, no neon blowout)
-    const sacMat = new THREE.MeshStandardMaterial({
-      color: 0x7da42b,
-      emissive: 0x65a30d,
-      emissiveIntensity: 0.65,
-      roughness: 0.35,
-    });
-    for (const [sx, sy, sz, sr] of [
-      [-0.12, 0.1, 0.14, 0.08],
-      [0.14, -0.02, 0.13, 0.07],
-      [0.02, 0.18, -0.14, 0.095],
-      [-0.1, -0.08, -0.13, 0.065],
-    ]) {
-      const sac = new THREE.Mesh(new THREE.SphereGeometry(sr, 10, 8), sacMat);
-      sac.scale.set(1.15, 0.85, 0.9);
+  } else if (archetype === 'volatile' && g.sacGeos) {
+    const positions: [number, number, number][] = [
+      [-0.12, 0.1, 0.14],
+      [0.14, -0.02, 0.13],
+      [0.02, 0.18, -0.14],
+      [-0.1, -0.08, -0.13],
+    ];
+    for (let i = 0; i < positions.length; i++) {
+      const [sx, sy, sz] = positions[i];
+      const sac = new THREE.Mesh(g.sacGeos[i], sharedSacMat!);
       sac.position.set(sx, sy, sz);
       torso.add(sac);
     }
-  } else if (isBrute) {
-    // Rounded sculpted shoulder muscles/pads
-    const padGeo = new THREE.SphereGeometry(0.16, 12, 10);
-    padGeo.scale(1.15, 0.82, 0.95);
+  } else if (archetype === 'brute' && g.padGeo) {
     for (const sx of [-1, 1]) {
-      const pad = new THREE.Mesh(padGeo, skinMat);
-      pad.position.set(sx * (shoulderW + 0.04), 0.16, 0.02);
+      const pad = new THREE.Mesh(g.padGeo, skinMat);
+      pad.position.set(sx * (g.shoulderW + 0.04), 0.16, 0.02);
       torso.add(pad);
     }
   }
 
   // Neck + sculpted head + articulated jaw
-  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.062, 0.075, 0.12, 10), skinMat);
-  neck.position.set(0, torsoH * 0.5 + 0.02, 0.05);
+  const neck = new THREE.Mesh(g.neckGeo, skinMat);
+  neck.position.set(0, g.torsoH * 0.5 + 0.02, 0.05);
   neck.rotation.x = 0.25;
   torso.add(neck);
 
   const head = new THREE.Group();
-  head.position.set(0, torsoH * 0.5 + 0.16, 0.09);
+  head.position.set(0, g.torsoH * 0.5 + 0.16, 0.09);
   torso.add(head);
 
-  const skullMesh = new THREE.Mesh(buildSculptedSkull(), skinMat);
+  const skullMesh = new THREE.Mesh(g.skullGeo, skinMat);
   skullMesh.castShadow = true;
   head.add(skullMesh);
 
   // Articulated lower jaw (creepy open-mouth snarl)
-  const jawGeo = new THREE.SphereGeometry(0.095, 12, 8);
-  jawGeo.scale(0.88, 0.52, 1.08);
-  const jaw = new THREE.Mesh(jawGeo, skinMat);
+  const jaw = new THREE.Mesh(g.jawGeo, skinMat);
   jaw.position.set(0, -0.1, 0.065);
   jaw.rotation.x = 0.32;
   head.add(jaw);
 
   // Recessed sunken glowing irises inside sockets (small, realistic)
   for (const ex of [-0.048, 0.048]) {
-    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.018, 8, 6), eyeMat);
+    const eye = new THREE.Mesh(g.eyeGeo, eyeMat);
     eye.position.set(ex, 0.015, 0.118);
     head.add(eye);
   }
 
-  if (isRiot) {
-    const helmetMat = new THREE.MeshStandardMaterial({ color: 0x192028, roughness: 0.32, metalness: 0.68 });
-    const dome = new THREE.Mesh(new THREE.SphereGeometry(0.165, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.62), helmetMat);
+  if (archetype === 'riot' && g.helmetGeo && g.visorGeo) {
+    const dome = new THREE.Mesh(g.helmetGeo, sharedHelmetMat!);
     dome.position.set(0, 0.03, 0);
     head.add(dome);
-    const visor = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.16, 0.155, 0.11, 14, 1, true, -Math.PI * 0.35, Math.PI * 0.7),
-      new THREE.MeshPhysicalMaterial({ color: 0x0a1017, roughness: 0.08, clearcoat: 1.0, transparent: true, opacity: 0.85, side: THREE.DoubleSide })
-    );
+    const visor = new THREE.Mesh(g.visorGeo, sharedVisorMat!);
     visor.position.set(0, 0.01, 0.015);
     head.add(visor);
   }
 
-  // Arms: upper arm + forearm + tapered hand
-  const upperArmLen = isLeaper ? 0.36 : isBrute ? 0.38 : 0.31;
-  const foreArmLen = isLeaper ? 0.34 : isBrute ? 0.35 : 0.29;
-  const armR = isBrute ? 0.088 : 0.056;
-  const upperArmGeo = buildOrganicLimb(upperArmLen, armR * 1.15, armR, armR * 0.78);
-  const foreArmGeo = buildOrganicLimb(foreArmLen, armR * 0.84, armR * 0.72, armR * 0.56);
-  const handGeo = new THREE.SphereGeometry(armR * 0.78, 8, 6);
-  handGeo.scale(0.8, 1.35, 0.55);
-
   const buildArm = (sx: number) => {
     const shoulder = new THREE.Group();
-    shoulder.position.set(sx * (shoulderW + 0.025), torsoH * 0.34, 0.03);
+    shoulder.position.set(sx * (g.shoulderW + 0.025), g.torsoH * 0.34, 0.03);
     torso.add(shoulder);
 
-    const upper = new THREE.Mesh(upperArmGeo, clothMat);
+    const upper = new THREE.Mesh(g.upperArmGeo, clothMat);
     upper.castShadow = true;
     shoulder.add(upper);
 
     const elbow = new THREE.Group();
-    elbow.position.y = -upperArmLen + 0.02;
+    elbow.position.y = -g.upperArmLen + 0.02;
     shoulder.add(elbow);
 
-    const fore = new THREE.Mesh(foreArmGeo, skinMat);
+    const fore = new THREE.Mesh(g.foreArmGeo, skinMat);
     fore.castShadow = true;
     elbow.add(fore);
 
-    const hand = new THREE.Mesh(handGeo, skinMat);
-    hand.position.y = -foreArmLen - 0.03;
+    const hand = new THREE.Mesh(g.handGeo, skinMat);
+    hand.position.y = -g.foreArmLen - 0.03;
     elbow.add(hand);
 
     return { shoulder, elbow };
@@ -210,34 +342,25 @@ export function buildZombieRig(
   const lArm = buildArm(-1);
   const rArm = buildArm(1);
 
-  // Legs: thigh + calf + sculpted boot
-  const thighLen = isBrute ? 0.43 : 0.4;
-  const shinLen = isBrute ? 0.42 : 0.4;
-  const legR = isBrute ? 0.105 : 0.074;
-  const thighGeo = buildOrganicLimb(thighLen, legR * 1.18, legR, legR * 0.76);
-  const shinGeo = buildOrganicLimb(shinLen, legR * 0.78, legR * 0.84, legR * 0.62);
-  const bootGeo = new THREE.SphereGeometry(0.088, 10, 8);
-  bootGeo.scale(0.82, 0.62, 1.65);
-
   const buildLeg = (sx: number) => {
     const hip = new THREE.Group();
-    hip.position.set(sx * (waistW * 0.72), -0.02, 0);
+    hip.position.set(sx * (g.waistW * 0.72), -0.02, 0);
     pelvis.add(hip);
 
-    const thigh = new THREE.Mesh(thighGeo, clothMat);
+    const thigh = new THREE.Mesh(g.thighGeo, clothMat);
     thigh.castShadow = true;
     hip.add(thigh);
 
     const knee = new THREE.Group();
-    knee.position.y = -thighLen + 0.02;
+    knee.position.y = -g.thighLen + 0.02;
     hip.add(knee);
 
-    const shin = new THREE.Mesh(shinGeo, clothMat);
+    const shin = new THREE.Mesh(g.shinGeo, clothMat);
     shin.castShadow = true;
     knee.add(shin);
 
-    const boot = new THREE.Mesh(bootGeo, darkBootMat);
-    boot.position.set(0, -shinLen, 0.045);
+    const boot = new THREE.Mesh(g.bootGeo, sharedBootMat!);
+    boot.position.set(0, -g.shinLen, 0.045);
     knee.add(boot);
 
     return { hip, knee };
@@ -246,16 +369,7 @@ export function buildZombieRig(
   const lLeg = buildLeg(-1);
   const rLeg = buildLeg(1);
 
-  const shadowDisc = new THREE.Mesh(
-    new THREE.PlaneGeometry(0.92, 0.92),
-    new THREE.MeshBasicMaterial({
-      map: textures.contactShadow,
-      transparent: true,
-      opacity: 0.72,
-      depthWrite: false,
-    })
-  );
-  shadowDisc.rotation.x = -Math.PI / 2;
+  const shadowDisc = new THREE.Mesh(sharedShadowGeo!, sharedShadowMat!);
   shadowDisc.position.set(0, 0.028, 0);
   root.add(shadowDisc);
 
@@ -278,13 +392,10 @@ export function buildZombieRig(
     eyeMat,
     shadowDisc,
     dispose() {
-      root.traverse((obj) => {
-        if (obj instanceof THREE.Mesh) {
-          obj.geometry.dispose();
-          if (Array.isArray(obj.material)) obj.material.forEach((m) => m.dispose());
-          else obj.material.dispose();
-        }
-      });
+      // Only dispose per-instance materials; geometries & shared materials live in module cache
+      skinMat.dispose();
+      clothMat.dispose();
+      eyeMat.dispose();
     },
   };
 }

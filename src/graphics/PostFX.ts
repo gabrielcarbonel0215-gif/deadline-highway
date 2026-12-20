@@ -133,10 +133,10 @@ const CINEMATIC_SHADER = {
 };
 
 export class PostFX {
-  private composer: EffectComposer;
-  private bloomPass: UnrealBloomPass;
-  private cinematicPass: ShaderPass;
-  private renderTarget: THREE.WebGLRenderTarget;
+  private composer: EffectComposer | null = null;
+  private bloomPass: UnrealBloomPass | null = null;
+  private cinematicPass: ShaderPass | null = null;
+  private renderTarget: THREE.WebGLRenderTarget | null = null;
   private enabled = false;
   private currentPR = 1;
   private currentQuality: QualityPreset = 'HIGH';
@@ -147,28 +147,33 @@ export class PostFX {
     private camera: THREE.PerspectiveCamera,
     quality: QualityPreset
   ) {
+    this.setQuality(quality);
+  }
+
+  private ensureComposer(): void {
+    if (this.composer) return;
     const w = Math.max(1, window.innerWidth);
     const h = Math.max(1, window.innerHeight);
 
-    const isWebGL2 = renderer.capabilities.isWebGL2;
+    const isWebGL2 = this.renderer.capabilities.isWebGL2;
     const maxSamples = isWebGL2
-      ? ((renderer.capabilities as { maxSamples?: number }).maxSamples ?? 0)
+      ? ((this.renderer.capabilities as { maxSamples?: number }).maxSamples ?? 0)
       : 0;
     this.renderTarget = new THREE.WebGLRenderTarget(w, h, {
       type: isWebGL2 ? THREE.HalfFloatType : THREE.UnsignedByteType,
-      samples: isWebGL2 && quality === 'ULTRA' ? Math.min(2, maxSamples) : 0,
+      samples: isWebGL2 ? Math.min(2, maxSamples) : 0,
       minFilter: THREE.LinearFilter,
       magFilter: THREE.LinearFilter,
     });
 
-    this.composer = new EffectComposer(renderer, this.renderTarget);
-    this.composer.addPass(new RenderPass(scene, camera));
+    this.composer = new EffectComposer(this.renderer, this.renderTarget);
+    this.composer.addPass(new RenderPass(this.scene, this.camera));
 
     this.bloomPass = new UnrealBloomPass(
       new THREE.Vector2(Math.max(1, w * 0.5), Math.max(1, h * 0.5)),
-      0.14,
-      0.22,
-      1.08
+      0.16,
+      0.24,
+      1.05
     );
     this.composer.addPass(this.bloomPass);
 
@@ -177,8 +182,6 @@ export class PostFX {
 
     // Mandatory in Three.js r187 for ACESFilmicToneMapping + sRGB output
     this.composer.addPass(new OutputPass());
-
-    this.setQuality(quality);
   }
 
   setQuality(quality: QualityPreset): void {
@@ -187,23 +190,26 @@ export class PostFX {
     const maxPR = quality === 'ULTRA' ? 2.0 : quality === 'HIGH' ? 1.85 : 1.35;
     this.currentPR = Math.min(rawDPR, maxPR);
     this.renderer.setPixelRatio(this.currentPR);
-    this.composer.setPixelRatio(this.currentPR);
 
     if (quality === 'ULTRA') {
-      // Full post-processing stack only on ULTRA preset
+      // Lazy-create heavy post-processing stack only on ULTRA preset
+      this.ensureComposer();
+      this.composer!.setPixelRatio(this.currentPR);
       this.enabled = true;
-      this.bloomPass.enabled = true;
-      this.bloomPass.strength = 0.16;
-      this.bloomPass.radius = 0.24;
-      this.bloomPass.threshold = 1.05;
-      this.cinematicPass.uniforms.uSharpness.value = 0.42;
-      this.cinematicPass.uniforms.uGrain.value = 0.012;
+      this.bloomPass!.enabled = true;
+      this.bloomPass!.strength = 0.16;
+      this.bloomPass!.radius = 0.24;
+      this.bloomPass!.threshold = 1.05;
+      this.cinematicPass!.uniforms.uSharpness.value = 0.42;
+      this.cinematicPass!.uniforms.uGrain.value = 0.012;
     } else {
-      // HIGH & PERFORMANCE use direct hardware-MSAA rendering -> 4-6x faster on Android!
+      // HIGH & PERFORMANCE use direct hardware-MSAA rendering -> zero offscreen FBO overhead!
       this.enabled = false;
-      this.bloomPass.enabled = false;
-      this.cinematicPass.uniforms.uSharpness.value = 0;
-      this.cinematicPass.uniforms.uGrain.value = 0;
+      if (this.bloomPass) this.bloomPass.enabled = false;
+      if (this.cinematicPass) {
+        this.cinematicPass.uniforms.uSharpness.value = 0;
+        this.cinematicPass.uniforms.uGrain.value = 0;
+      }
     }
     this.resize(window.innerWidth, window.innerHeight);
   }
@@ -229,14 +235,16 @@ export class PostFX {
   resize(width: number, height: number): void {
     const w = Math.max(1, width);
     const h = Math.max(1, height);
-    this.composer.setPixelRatio(this.currentPR);
-    this.composer.setSize(w, h);
-    this.bloomPass.resolution.set(w * this.currentPR * 0.5, h * this.currentPR * 0.5);
-    this.cinematicPass.uniforms.uResolution.value.set(w * this.currentPR, h * this.currentPR);
+    if (this.composer && this.bloomPass && this.cinematicPass) {
+      this.composer.setPixelRatio(this.currentPR);
+      this.composer.setSize(w, h);
+      this.bloomPass.resolution.set(w * this.currentPR * 0.5, h * this.currentPR * 0.5);
+      this.cinematicPass.uniforms.uResolution.value.set(w * this.currentPR, h * this.currentPR);
+    }
   }
 
   render(time: number, nitro: number, damage: number, stability: number, rainIntensity = 0): void {
-    if (!this.enabled) {
+    if (!this.enabled || !this.composer || !this.cinematicPass) {
       this.renderer.render(this.scene, this.camera);
       return;
     }
@@ -250,8 +258,8 @@ export class PostFX {
   }
 
   dispose(): void {
-    this.bloomPass.dispose();
-    this.renderTarget.dispose();
-    this.composer.dispose();
+    this.bloomPass?.dispose();
+    this.renderTarget?.dispose();
+    this.composer?.dispose();
   }
 }

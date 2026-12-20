@@ -823,6 +823,9 @@ input[type="range"] {
   position: absolute;
   inset: 0;
   pointer-events: none;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
 }
 
 .touch-left {
@@ -834,17 +837,26 @@ input[type="range"] {
 
 .steer-pad {
   display: flex;
-  gap: 10px;
+  gap: 4px;
+  width: 210px;
+  height: 92px;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: pointer;
 }
 
 .pad-btn {
-  width: 66px;
-  height: 66px;
+  flex: 1;
+  height: 100%;
   background: rgba(12, 14, 18, 0.56);
   border: 1px solid var(--line-strong);
   color: var(--bone);
-  font-size: 22px;
-  cursor: pointer;
+  font-size: 26px;
+  pointer-events: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
 
 .tilt-badge {
@@ -881,23 +893,26 @@ input[type="range"] {
   color: var(--bone);
   background: rgba(12, 14, 18, 0.62);
   border: 1px solid var(--line-strong);
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
   cursor: pointer;
 }
 
 .act-btn.fire {
-  width: 64px;
-  height: 54px;
+  width: 72px;
+  height: 58px;
   border-color: rgba(255, 106, 26, 0.65);
 }
 
 .act-btn.hood {
-  width: 136px;
-  height: 36px;
+  width: 152px;
+  height: 38px;
 }
 
 .act-btn.nitro {
-  width: 136px;
-  height: 40px;
+  width: 152px;
+  height: 42px;
   border-color: rgba(56, 189, 248, 0.72);
   color: #7dd3fc;
 }
@@ -1006,12 +1021,19 @@ input[type="range"] {
   display: none;
 }
 
-@media (max-width: 720px) {
+@media (max-height: 500px), (max-width: 960px) {
   .pc-hint { display: none; }
-  .hud-bottom { gap: 8px; }
-  .hud-bars { width: 136px; padding: 6px 8px; }
-  .hud-repair { font-size: 10px; padding: 7px 9px; }
-  .ammo-box { min-width: 82px; padding: 4px 8px; }
+  .hud-bottom { gap: 6px; }
+  .hud-bars { width: 132px; padding: 5px 8px; }
+  .hud-repair { font-size: 10px; padding: 6px 8px; }
+  .ammo-box { min-width: 78px; padding: 4px 8px; }
+  .steer-pad { width: 186px; height: 84px; }
+  .act-btn.fire { width: 66px; height: 52px; }
+  .act-btn.hood { width: 140px; height: 34px; }
+  .act-btn.nitro { width: 140px; height: 38px; }
+}
+
+@media (max-width: 720px) {
   .balance-wrap { display: none; }
   .go-grid { grid-template-columns: repeat(2, 1fr); }
 }

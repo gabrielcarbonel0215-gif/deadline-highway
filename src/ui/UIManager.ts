@@ -713,9 +713,9 @@ export class UIManager {
             ${
               isTilt
                 ? `<div class="tilt-badge">${t.tiltBadge}</div>`
-                : `<div class="steer-pad">
-                    <button class="pad-btn" id="btn-steer-l">◀</button>
-                    <button class="pad-btn" id="btn-steer-r">▶</button>
+                : `<div class="steer-pad" id="steer-pad">
+                    <button class="pad-btn" id="btn-steer-l" type="button">◀</button>
+                    <button class="pad-btn" id="btn-steer-r" type="button">▶</button>
                   </div>`
             }
           </div>
@@ -763,25 +763,63 @@ export class UIManager {
       this.engine.pause();
     });
 
+    // Unified thumb-slide + tap steering pad (zero dead gap, never drops input while sliding)
+    const steerPad = this.root.querySelector<HTMLElement>('#steer-pad');
+    const btnSteerL = this.root.querySelector<HTMLElement>('#btn-steer-l');
+    const btnSteerR = this.root.querySelector<HTMLElement>('#btn-steer-r');
+    if (steerPad) {
+      let activeSteerPointerId: number | null = null;
+      const applySteerFromClientX = (clientX: number) => {
+        const rect = steerPad.getBoundingClientRect();
+        const rel = Math.max(-1, Math.min(1, ((clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1));
+        const val = Math.abs(rel) < 0.04 ? 0 : Math.sign(rel) * Math.min(1, Math.abs(rel) * 1.45 + 0.25);
+        this.engine.input.setTouchSteer(val);
+        btnSteerL?.classList.toggle('pressed', val < -0.1);
+        btnSteerR?.classList.toggle('pressed', val > 0.1);
+      };
+      const releaseSteer = (pointerId: number) => {
+        if (activeSteerPointerId !== pointerId) return;
+        activeSteerPointerId = null;
+        this.engine.input.setTouchSteer(0);
+        btnSteerL?.classList.remove('pressed');
+        btnSteerR?.classList.remove('pressed');
+      };
+      steerPad.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        activeSteerPointerId = e.pointerId;
+        try { steerPad.setPointerCapture(e.pointerId); } catch { /* noop */ }
+        applySteerFromClientX(e.clientX);
+      });
+      steerPad.addEventListener('pointermove', (e) => {
+        if (activeSteerPointerId !== e.pointerId) return;
+        e.preventDefault();
+        applySteerFromClientX(e.clientX);
+      });
+      steerPad.addEventListener('pointerup', (e) => releaseSteer(e.pointerId));
+      steerPad.addEventListener('pointercancel', (e) => releaseSteer(e.pointerId));
+    }
+
     const bindHold = (sel: string, onDown: () => void, onUp: () => void) => {
-      const el = this.root.querySelector(sel);
+      const el = this.root.querySelector<HTMLElement>(sel);
       if (!el) return;
+      let activeId: number | null = null;
       el.addEventListener('pointerdown', (e) => {
         e.preventDefault();
+        activeId = e.pointerId;
+        try { el.setPointerCapture(e.pointerId); } catch { /* noop */ }
         el.classList.add('pressed');
         onDown();
       });
-      const release = () => {
+      const release = (e: PointerEvent) => {
+        if (activeId !== null && e.pointerId !== activeId) return;
+        activeId = null;
         el.classList.remove('pressed');
         onUp();
       };
       el.addEventListener('pointerup', release);
-      el.addEventListener('pointerleave', release);
       el.addEventListener('pointercancel', release);
     };
 
-    bindHold('#btn-steer-l', () => this.engine.input.setTouchSteer(-1), () => this.engine.input.setTouchSteer(0));
-    bindHold('#btn-steer-r', () => this.engine.input.setTouchSteer(1), () => this.engine.input.setTouchSteer(0));
     bindHold('#btn-fire-l', () => this.engine.input.setTouchFire('left', true), () => this.engine.input.setTouchFire('left', false));
     bindHold('#btn-fire-r', () => this.engine.input.setTouchFire('right', true), () => this.engine.input.setTouchFire('right', false));
     bindHold('#btn-fire-f', () => this.engine.input.setTouchFire('forward', true), () => this.engine.input.setTouchFire('forward', false));

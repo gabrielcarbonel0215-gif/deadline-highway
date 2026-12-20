@@ -69,8 +69,8 @@ export class InputManager {
       this.lastRawAngle = raw;
       this.tiltAvailable = true;
       const centered = raw - this.centerAngle;
-      // Map +-26 degrees to -1..+1
-      this.tiltRaw = Math.max(-1, Math.min(1, centered / 26));
+      // Map +-20 degrees to -1..+1 for effortless mobile tilt response
+      this.tiltRaw = Math.max(-1, Math.min(1, centered / 20));
     };
 
     window.addEventListener('keydown', this.boundKeyDown, { passive: false });
@@ -88,6 +88,18 @@ export class InputManager {
   calibrateTilt(): number {
     this.centerAngle = this.lastRawAngle;
     return this.centerAngle;
+  }
+
+  resetTransientInputs(): void {
+    this.touchSteer = 0;
+    this.touchFireLeft = false;
+    this.touchFireRight = false;
+    this.touchFireForward = false;
+    this.touchNitro = false;
+    this.touchBrake = false;
+    this.pointerFireLeft = false;
+    this.pointerFireRight = false;
+    this.currentSteer = 0;
   }
 
   isTiltAvailable(): boolean {
@@ -150,8 +162,12 @@ export class InputManager {
       steerTarget = this.touchSteer;
     }
 
-    // Progressive bite smoothing so quick taps feel organic instead of snappy jumps
-    const rate = steerTarget === 0 ? 0.22 : 0.19;
+    // Crisp, agile steering response with instant counter-steer snap
+    const reversing =
+      steerTarget !== 0 &&
+      this.currentSteer !== 0 &&
+      Math.sign(steerTarget) !== Math.sign(this.currentSteer);
+    const rate = reversing ? 0.72 : steerTarget === 0 ? 0.55 : 0.52;
     this.currentSteer += (steerTarget - this.currentSteer) * rate;
     if (Math.abs(this.currentSteer) < 0.008) this.currentSteer = 0;
 

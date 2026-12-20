@@ -25,7 +25,7 @@ import type {
 } from './Types';
 import { ParticleSystem } from '../entities/ParticleSystem';
 import { buildVehicle, type VehicleRig } from '../entities/VehicleBuilder';
-import { animateZombieRig, buildZombieRig, type ZombieRig } from '../entities/ZombieBuilder';
+import { animateZombieRig, buildZombieRig, prewarmZombieCache, type ZombieRig } from '../entities/ZombieBuilder';
 import { EnvironmentLighting } from '../graphics/EnvironmentLighting';
 import { PostFX } from '../graphics/PostFX';
 import { createProceduralTextures, type ProceduralTextureLibrary } from '../graphics/ProceduralTextures';
@@ -195,6 +195,28 @@ export class GameEngine {
     this.vehicleRig = buildVehicle(this.currentVehicleId, this.textures);
     this.scene.add(this.vehicleRig.root);
 
+    // Prewarm sculpted zombie caches & compile ALL obstacle/zombie shaders upfront (zero boot/spawn lag!)
+    prewarmZombieCache(this.textures);
+    const warmupGroup = this.obstacles.createWarmupGroup();
+    const warmupZombie = buildZombieRig('runner', this.textures);
+    warmupGroup.add(warmupZombie.root);
+    warmupGroup.position.set(0, 0, 25);
+    this.scene.add(warmupGroup);
+    this.renderer.compile(this.scene, this.camera);
+    this.scene.remove(warmupGroup);
+    warmupZombie.dispose();
+    warmupGroup.traverse((obj) => {
+      if (obj instanceof THREE.Mesh && obj.parent !== warmupZombie.root) {
+        if (obj.material instanceof THREE.MeshBasicMaterial) {
+          // Only beacon bulbs/glows use cloned per-instance basic materials except sharedFireMat/sharedPoliceBlueMat
+          const mat = obj.material;
+          if (mat.color.getHex() === 0xcc8822 || mat.color.getHex() === 0x22c55e || mat.color.getHex() === 0x34d399 || mat.color.getHex() === 0xcc2233) {
+            mat.dispose();
+          }
+        }
+      }
+    });
+
     this.player = this.createFreshPlayerState();
 
     this.input = new InputManager({
@@ -304,7 +326,7 @@ export class GameEngine {
     return {
       x: 0,
       vx: 0,
-      speed: 22,
+      speed: Math.round(this.derivedStats.maxSpeed * 0.94),
       targetSpeed: this.derivedStats.maxSpeed,
       roll: 0,
       rollVel: 0,
@@ -427,6 +449,7 @@ export class GameEngine {
     this.obstacles.clear();
     this.particles.clearTracks();
     this.director.reset();
+    this.input.resetTransientInputs();
     this.companionState = createCompanionState();
     this.lastSteer = 0;
 
@@ -434,11 +457,12 @@ export class GameEngine {
     const startIdx = this.debugBiomeOverride ?? 0;
     this.currentBiomeIdx = startIdx;
     this.currentBiome = BIOMES[startIdx];
-    this.zombieSpawnTimer = 1.8;
-    this.obstacleSpawnTimer = 1.2;
+    this.zombieSpawnTimer = 0.8;
+    this.obstacleSpawnTimer = 0.9;
     this.shakeIntensity = 0;
     this.slowMoTimer = 0;
     this.runStartTime = this.time;
+    this.lastFrameTime = performance.now();
     this.wasNitroActive = false;
     this.lastBrake = false;
     this.camX = 0;
@@ -455,9 +479,9 @@ export class GameEngine {
     this.vehicleRig.setArmorVisual(1, false);
     this.vehicleRig.setSuspensionVisual(0, 0, 0);
 
-    // Spawn an opening row far ahead so the highway immediately looks alive
-    const row = this.director.generateObstacleRow(100, 'BUILDUP', 1.0);
-    this.obstacles.spawnRow(row);
+    // Pre-spawn 2 staggered opening rows so high-speed action begins immediately
+    this.obstacles.spawnRow(this.director.generateObstacleRow(100, 'BUILDUP', 1.0), -105);
+    this.obstacles.spawnRow(this.director.generateObstacleRow(160, 'BUILDUP', 1.0), -165);
 
     this.setState('PLAYING');
     this.emitHudSnapshot();
@@ -482,6 +506,7 @@ export class GameEngine {
     this.currentBiomeIdx = startIdx;
     this.currentBiome = BIOMES[startIdx];
     this.player = this.createFreshPlayerState();
+    this.input.resetTransientInputs();
     this.companionState = createCompanionState();
     this.lastSteer = 0;
     this.camX = 0;
@@ -1109,7 +1134,7 @@ export class GameEngine {
     // Nearly level horizon so the car's own suspension roll reads crisply against the asphalt!
     this.camera.rotation.z = -this.camVx * 0.0032 - this.player.stability * 0.03;
 
-    const targetFov = this.player.nitroActive ? 74 : 60 + Math.min(8, (this.player.speed - 32) * 0.35);
+    const targetFov = this.player.nitroActive ? 76 : 63 + Math.min(9, Math.max(0, this.player.speed - 36) * 0.35);
     this.camera.fov += (targetFov - this.camera.fov) * Math.min(1, dt * 6);
     this.camera.updateProjectionMatrix();
   }

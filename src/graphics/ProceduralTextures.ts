@@ -97,7 +97,8 @@ function finalizeTexture(
 }
 
 function buildRoadTextures(anisotropy: number): PBRTextureSet {
-  const size = 1024;
+  const size = 512;
+  const s = size / 1024;
   const rng = mulberry32(202601);
 
   const colorCanvas = document.createElement('canvas');
@@ -149,8 +150,8 @@ function buildRoadTextures(anisotropy: number): PBRTextureSet {
   for (let i = 0; i < 12; i++) {
     const px = rng() * size;
     const py = rng() * size;
-    const rx = 50 + rng() * 110;
-    const ry = 85 + rng() * 210;
+    const rx = (50 + rng() * 110) * s;
+    const ry = (85 + rng() * 210) * s;
     const cg = cCtx.createRadialGradient(px, py, rx * 0.1, px, py, Math.max(rx, ry));
     cg.addColorStop(0, 'rgba(20, 22, 26, 0.32)');
     cg.addColorStop(1, 'rgba(20, 22, 26, 0)');
@@ -178,15 +179,15 @@ function buildRoadTextures(anisotropy: number): PBRTextureSet {
 
   // Organic cracks
   cCtx.strokeStyle = 'rgba(18, 18, 20, 0.55)';
-  cCtx.lineWidth = 2;
+  cCtx.lineWidth = Math.max(1, 2 * s);
   for (let i = 0; i < 20; i++) {
     let cx = rng() * size;
     let cy = rng() * size;
     cCtx.beginPath();
     cCtx.moveTo(cx, cy);
-    for (let s = 0; s < 10; s++) {
-      cx += (rng() - 0.5) * 40;
-      cy += (rng() - 0.3) * 44;
+    for (let st = 0; st < 10; st++) {
+      cx += (rng() - 0.5) * 40 * s;
+      cy += (rng() - 0.3) * 44 * s;
       cCtx.lineTo(cx, cy);
       const ix = ((Math.round(cx) % size) + size) % size;
       const iy = ((Math.round(cy) % size) + size) % size;
@@ -200,25 +201,25 @@ function buildRoadTextures(anisotropy: number): PBRTextureSet {
   for (let i = 0; i < 10; i++) {
     const sx = (0.14 + rng() * 0.72) * size;
     const sy = rng() * size;
-    const sh = 140 + rng() * 240;
-    cCtx.fillRect(sx, sy, 11, sh);
-    cCtx.fillRect(sx + 36, sy + 14, 11, sh - 22);
+    const sh = (140 + rng() * 240) * s;
+    cCtx.fillRect(sx, sy, 11 * s, sh);
+    cCtx.fillRect(sx + 36 * s, sy + 14 * s, 11 * s, sh - 22 * s);
   }
 
   // Painted lines (slightly faded, dusty)
   cCtx.fillStyle = 'rgba(218, 212, 198, 0.76)';
-  cCtx.fillRect(28, 0, 14, size);
-  cCtx.fillRect(size - 42, 0, 14, size);
+  cCtx.fillRect(28 * s, 0, 14 * s, size);
+  cCtx.fillRect(size - 42 * s, 0, 14 * s, size);
 
   cCtx.fillStyle = 'rgba(214, 166, 56, 0.8)';
-  cCtx.fillRect(size * 0.5 - 16, 0, 10, size);
-  cCtx.fillRect(size * 0.5 + 6, 0, 10, size);
+  cCtx.fillRect(size * 0.5 - 16 * s, 0, 10 * s, size);
+  cCtx.fillRect(size * 0.5 + 6 * s, 0, 10 * s, size);
 
   cCtx.fillStyle = 'rgba(218, 214, 200, 0.7)';
   for (const laneFrac of [0.25, 0.75]) {
-    const lx = size * laneFrac - 5;
-    for (let y = 40; y < size; y += 256) {
-      cCtx.fillRect(lx, y, 10, 124);
+    const lx = size * laneFrac - 5 * s;
+    for (let y = 40 * s; y < size; y += 256 * s) {
+      cCtx.fillRect(lx, y, 10 * s, 124 * s);
     }
   }
 
@@ -226,7 +227,7 @@ function buildRoadTextures(anisotropy: number): PBRTextureSet {
   for (let i = 0; i < 75; i++) {
     cCtx.fillStyle = `rgba(68, 60, 48, ${0.14 + rng() * 0.2})`;
     cCtx.beginPath();
-    cCtx.ellipse(rng() * size, rng() * size, 12 + rng() * 28, 8 + rng() * 18, rng() * Math.PI, 0, Math.PI * 2);
+    cCtx.ellipse(rng() * size, rng() * size, (12 + rng() * 28) * s, (8 + rng() * 18) * s, rng() * Math.PI, 0, Math.PI * 2);
     cCtx.fill();
   }
 
@@ -238,7 +239,7 @@ function buildRoadTextures(anisotropy: number): PBRTextureSet {
 }
 
 function buildShoulderTextures(anisotropy: number): PBRTextureSet {
-  const size = 512;
+  const size = 256;
   const rng = mulberry32(8831);
   const c = document.createElement('canvas');
   c.width = size;
@@ -277,7 +278,7 @@ function buildShoulderTextures(anisotropy: number): PBRTextureSet {
 }
 
 function buildCanyonRockTextures(anisotropy: number): PBRTextureSet {
-  const size = 512;
+  const size = 256;
   const rng = mulberry32(55129);
   const c = document.createElement('canvas');
   c.width = size;
@@ -292,11 +293,12 @@ function buildCanyonRockTextures(anisotropy: number): PBRTextureSet {
   const imgC = cCtx.createImageData(size, size);
   const imgR = rCtx.createImageData(size, size);
   for (let y = 0; y < size; y++) {
-    const strata = Math.sin(y * 0.085) * 14 + Math.sin(y * 0.24) * 7 + Math.cos(y * 0.03) * 10;
+    const sy = y * 2;
+    const strata = Math.sin(sy * 0.085) * 14 + Math.sin(sy * 0.24) * 7 + Math.cos(sy * 0.03) * 10;
     for (let x = 0; x < size; x++) {
       const i = y * size + x;
       const grit = (rng() - 0.5) * 20;
-      const wave = Math.sin(x * 0.045 + y * 0.025) * 6;
+      const wave = Math.sin(x * 0.09 + sy * 0.025) * 6;
       const p = i * 4;
       imgC.data[p] = Math.max(38, Math.min(255, 134 + strata + grit + wave));
       imgC.data[p + 1] = Math.max(32, Math.min(255, 108 + strata * 0.82 + grit * 0.85));
@@ -322,7 +324,8 @@ function buildCanyonRockTextures(anisotropy: number): PBRTextureSet {
 }
 
 function buildCarBodyTextures(anisotropy: number): PBRTextureSet {
-  const size = 512;
+  const size = 256;
+  const s = size / 512;
   const rng = mulberry32(7721);
   const c = document.createElement('canvas');
   c.width = size;
@@ -345,21 +348,21 @@ function buildCarBodyTextures(anisotropy: number): PBRTextureSet {
   for (let i = 0; i < 65; i++) {
     const x = rng() * size;
     const y = rng() * size;
-    const len = 18 + rng() * 64;
+    const len = (18 + rng() * 64) * s;
     cCtx.strokeStyle = `rgba(90, 86, 80, ${0.12 + rng() * 0.16})`;
     cCtx.lineWidth = 1;
     cCtx.beginPath();
     cCtx.moveTo(x, y);
-    cCtx.lineTo(x + (rng() - 0.5) * 14, y + len);
+    cCtx.lineTo(x + (rng() - 0.5) * 14 * s, y + len);
     cCtx.stroke();
   }
 
   // Panel seams & rivets along vehicle body
   cCtx.strokeStyle = 'rgba(28, 30, 34, 0.55)';
-  cCtx.lineWidth = 2.5;
+  cCtx.lineWidth = Math.max(1.2, 2.5 * s);
   rCtx.strokeStyle = 'rgba(215, 215, 215, 0.8)';
-  rCtx.lineWidth = 4;
-  for (const py of [132, 256, 384]) {
+  rCtx.lineWidth = Math.max(2, 4 * s);
+  for (const py of [66, 128, 192]) {
     cCtx.beginPath();
     cCtx.moveTo(0, py);
     cCtx.lineTo(size, py);
@@ -373,7 +376,7 @@ function buildCarBodyTextures(anisotropy: number): PBRTextureSet {
       if (py + 1 < size) height[(py + 1) * size + x] = 0.22;
     }
   }
-  for (const px of [128, 384]) {
+  for (const px of [64, 192]) {
     cCtx.beginPath();
     cCtx.moveTo(px, 0);
     cCtx.lineTo(px, size);
@@ -387,8 +390,8 @@ function buildCarBodyTextures(anisotropy: number): PBRTextureSet {
   for (let i = 0; i < 45; i++) {
     const x = rng() * size;
     const y = rng() * size;
-    const rad = 10 + rng() * 34;
-    const g = cCtx.createRadialGradient(x, y, 2, x, y, rad);
+    const rad = (10 + rng() * 34) * s;
+    const g = cCtx.createRadialGradient(x, y, 1, x, y, rad);
     g.addColorStop(0, `rgba(110, 92, 72, ${0.14 + rng() * 0.18})`);
     g.addColorStop(1, 'rgba(110, 92, 72, 0)');
     cCtx.fillStyle = g;
@@ -396,7 +399,7 @@ function buildCarBodyTextures(anisotropy: number): PBRTextureSet {
     cCtx.arc(x, y, rad, 0, Math.PI * 2);
     cCtx.fill();
 
-    const rg = rCtx.createRadialGradient(x, y, 2, x, y, rad);
+    const rg = rCtx.createRadialGradient(x, y, 1, x, y, rad);
     rg.addColorStop(0, 'rgba(220, 220, 220, 0.7)');
     rg.addColorStop(1, 'rgba(112, 112, 112, 0)');
     rCtx.fillStyle = rg;
@@ -413,7 +416,8 @@ function buildCarBodyTextures(anisotropy: number): PBRTextureSet {
 }
 
 function buildConcreteTextures(anisotropy: number): PBRTextureSet {
-  const size = 512;
+  const size = 256;
+  const s = size / 512;
   const rng = mulberry32(4492);
   const c = document.createElement('canvas');
   c.width = size;
@@ -453,14 +457,14 @@ function buildConcreteTextures(anisotropy: number): PBRTextureSet {
 
   // Subtle faded hazard band
   cCtx.fillStyle = 'rgba(204, 134, 34, 0.85)';
-  cCtx.fillRect(0, 20, size, 48);
+  cCtx.fillRect(0, 20 * s, size, 48 * s);
   cCtx.fillStyle = 'rgba(24, 24, 26, 0.85)';
-  for (let x = -64; x < size + 64; x += 64) {
+  for (let x = -64 * s; x < size + 64 * s; x += 64 * s) {
     cCtx.beginPath();
-    cCtx.moveTo(x, 20);
-    cCtx.lineTo(x + 30, 20);
-    cCtx.lineTo(x - 10, 68);
-    cCtx.lineTo(x - 40, 68);
+    cCtx.moveTo(x, 20 * s);
+    cCtx.lineTo(x + 30 * s, 20 * s);
+    cCtx.lineTo(x - 10 * s, 68 * s);
+    cCtx.lineTo(x - 40 * s, 68 * s);
     cCtx.closePath();
     cCtx.fill();
   }
@@ -473,7 +477,8 @@ function buildConcreteTextures(anisotropy: number): PBRTextureSet {
 }
 
 function buildRustedMetalTextures(anisotropy: number): PBRTextureSet {
-  const size = 512;
+  const size = 256;
+  const s = size / 512;
   const rng = mulberry32(9917);
   const c = document.createElement('canvas');
   c.width = size;
@@ -493,8 +498,8 @@ function buildRustedMetalTextures(anisotropy: number): PBRTextureSet {
   for (let i = 0; i < 65; i++) {
     const x = rng() * size;
     const y = rng() * size;
-    const rad = 18 + rng() * 68;
-    const cg = cCtx.createRadialGradient(x, y, 2, x, y, rad);
+    const rad = (18 + rng() * 68) * s;
+    const cg = cCtx.createRadialGradient(x, y, 1, x, y, rad);
     cg.addColorStop(0, `rgba(118, 56, 26, ${0.42 + rng() * 0.4})`);
     cg.addColorStop(1, 'rgba(90, 46, 24, 0)');
     cCtx.fillStyle = cg;
@@ -502,7 +507,7 @@ function buildRustedMetalTextures(anisotropy: number): PBRTextureSet {
     cCtx.arc(x, y, rad, 0, Math.PI * 2);
     cCtx.fill();
 
-    const rg = rCtx.createRadialGradient(x, y, 2, x, y, rad);
+    const rg = rCtx.createRadialGradient(x, y, 1, x, y, rad);
     rg.addColorStop(0, 'rgba(235, 235, 235, 0.9)');
     rg.addColorStop(1, 'rgba(150, 150, 150, 0)');
     rCtx.fillStyle = rg;
