@@ -4,28 +4,19 @@ Sucesor espiritual moderno de *Zombie Highway* construido en **WebGL2 PBR (Three
 
 ![Icono Deadline Highway](public/icon-512.png)
 
-## Novedades 2026
+## Novedades v1.1.0 (Edición 2026)
 
-- **Motor Gráfico 3D PBR**: Texturas procedurales con mapas normales (filtro Sobel), mapas de rugosidad con charcos reflectivos, iluminación atmosférica HDR, cielo dinámico con `PMREMGenerator`, sombras suaves, niebla exponencial, haces de faros volumétricos Fresnel y post-procesado cinematográfico (`UnrealBloomPass` + viñeta reactiva + aberración cromática en Nitro/daño + `OutputPass`).
-- **4 Vehículos esculpidos con mejoras**:
-  - *V8 Interceptor* (fastback blindado equilibrado)
-  - *Nomad 4x4* (SUV táctico con alta estabilidad)
-  - *Viper GT-X* (hiper-interceptor ágil con Nitro extendido)
-  - *Titan War-Rig* (camión ariete pesado capaz de destrozar barricadas)
-- **5 Armas tácticas con mejoras**: *M9 Táctica*, *M870 Combate*, *Vector-X SMG*, *Magnum .50 AP* y *Arc-Railgun 2026* (pulso EMP que despega y aturde infectados cercanos).
-- **5 Arquetipos de Infectados**: *Corredor*, *Bruto* (alto peso/torque de vuelco), *Saltador* (ataca el capó), *Volátil* (explota al morir) y *Antidisturbios* (blindaje que exige armas AP).
-- **4 Biomas progresivos**: *Atardecer Árido*, *Tormenta Costera* (lluvia 3D intensa y relámpagos dinámicos), *Zona de Cuarentena* (noche con faros e incendios) y *Amanecer de Sangre*.
-- **Mecánica de Raspado (Scrape Kills) y Física de Vuelco**: Usa los autos abandonados, autobuses y barricadas para arrancar zombis colgados, cargar Nitro y mantener el balance.
-- **Audio Procedural Web Audio**: Motor V8 dinámico, 5 firmas de disparo, raspado metálico, gruñidos paneados en estéreo, lluvia y truenos — 100% sintetizado sin archivos externos pesados.
-- **Controles Duales (Móvil y PC)**:
-  - **Móvil (Android)**: Intercambiable en Ajustes entre **Táctil** y **Giroscopio (Inclinación)** con calibración de centro, sensibilidad y vibración háptica nativa.
-  - **PC**: `A`/`D` o `←`/`→` conducir · `Q` disparar izquierda · `E` disparar derecha · `W`/`↑`/`F` disparar capó · `Espacio`/`Shift` Nitro · `1`–`5` cambiar arma · `P`/`Esc` pausa.
-- **Director de IA con Carril Garantizado**: Alterna ciclos *Buildup → Peak → Breather* y verifica matemáticamente un carril transitable de ancho mínimo en cada fila de obstáculos.
-- **Idioma**: Español por defecto (cambiable a Inglés en Ajustes).
+- **Modelado 3D Esculpido (Cero "cajas")**: Carrocerías *lofted* multi-sección con cabina cónica (*tumblehome*), neumáticos curvos `LatheGeometry` con discos de freno y pinzas, jaula antivuelco tubular, zombis anatómicos de 12 articulaciones (cráneo esculpido + mandíbula móvil + extremidades orgánicas), barreras New Jersey inclinadas, tambores acanalados, autobuses abovedados y terreno continuo FBM estratificado sin costuras con árboles secos ramificados.
+- **Iluminación Realista**: Tarde nublada cruda con nubes FBM procedurales, bloom sobrio (sin brillos artificiales) y faros/farolas que se encienden automáticamente solo al entrar a *Tormenta Costera* y *Zona de Cuarentena Nocturna*.
+- **Física Lógica de Zombis**: Aparición lejana en arcenes o tras vehículos abandonados (`z ≤ -96 m`), carrera diagonal real, atropello frontal (*Roadkill*), agazapamiento de anticipación, salto parabólico con coherencia estricta de lado, esquive real al girar y anclaje directo al chasis (*bodyGroup*) para rodar con el auto.
+- **4 Vehículos esculpidos con mejoras**: *V8 Interceptor*, *Nomad 4x4*, *Viper GT-X* y *Titan War-Rig*.
+- **5 Armas tácticas con mejoras**: *M9 Táctica*, *M870 Combate*, *Vector-X SMG*, *Magnum .50 AP* y *Arc-Railgun 2026* (pulso EMP).
+- **4 Biomas progresivos**: *Autopista Abandonada*, *Tormenta Costera*, *Zona de Cuarentena* y *Amanecer de Sangre*.
+- **Audio Procedural Web Audio** + controles duales (**Táctil** y **Giroscopio** con calibración y háptica) + idioma ES/EN.
 
 ## Instalación del APK en Android
 
-1. Descarga `DeadlineHighway-v1.0.0.apk` desde la sección **Releases** de este repositorio (o desde tu copia en Google Drive).
+1. Descarga `DeadlineHighway-v1.1.0.apk` desde **Google Drive** (enlazado en la sección **Releases** de este repositorio).
 2. En tu teléfono Android, abre el archivo descargado.
 3. Si el sistema lo solicita, permite **"Instalar aplicaciones desconocidas"** para tu navegador o gestor de archivos.
 4. Instala y abre **Deadline Highway**. El juego funciona 100% offline en orientación horizontal (landscape).

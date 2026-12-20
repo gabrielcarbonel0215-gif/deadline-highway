@@ -6,7 +6,6 @@ import {
   FIXED_DT,
   MAX_ZOMBIES_HOOD,
   MAX_ZOMBIES_PER_SIDE,
-  ROAD_HALF_WIDTH,
   VEHICLES,
   WEAPON_ORDER,
   ZOMBIES,
@@ -41,6 +40,11 @@ import {
 } from '../systems/PhysicsSystem';
 import { ProgressionSystem } from '../systems/ProgressionSystem';
 import { WeaponSystem } from '../systems/WeaponSystem';
+import {
+  createLogicalZombieSpawn,
+  getLocalClingAnchor,
+  stepZombieLogic,
+} from '../systems/ZombieLogic';
 import { HighwayManager } from '../world/HighwayManager';
 import { ObstacleManager } from '../world/ObstacleManager';
 
@@ -351,6 +355,7 @@ export class GameEngine {
 
     this.vehicleRig.root.position.set(0, 0, 0);
     this.vehicleRig.bodyGroup.rotation.set(0, 0, 0);
+    this.vehicleRig.setHeadlightsEnabled(false);
 
     // Spawn an opening row far ahead so the highway immediately looks alive
     const row = this.director.generateObstacleRow(100, 'BUILDUP', 1.0);
@@ -379,6 +384,7 @@ export class GameEngine {
     this.player = this.createFreshPlayerState();
     this.vehicleRig.root.position.set(0, 0, 0);
     this.vehicleRig.bodyGroup.rotation.set(0, 0, 0);
+    this.vehicleRig.setHeadlightsEnabled(false);
     this.setState('MENU');
   }
 
@@ -432,62 +438,45 @@ export class GameEngine {
   }
 
   private spawnZombie(archetype: ZombieArchetype): void {
-    const cfg = ZOMBIES[archetype];
-    const sideChoice: ClingSide =
-      archetype === 'leaper' && Math.random() < 0.65
-        ? 'hood'
-        : Math.random() < 0.5
-          ? 'left'
-          : 'right';
-
     // Cap total active zombies for tight mobile FPS
     if (this.zombies.length >= 14) return;
 
-    const spawnX =
-      sideChoice === 'left'
-        ? Math.max(-ROAD_HALF_WIDTH + 0.8, this.player.x - 4.6 - Math.random() * 2.5)
-        : sideChoice === 'right'
-          ? Math.min(ROAD_HALF_WIDTH - 0.8, this.player.x + 4.6 + Math.random() * 2.5)
-          : this.player.x + (Math.random() - 0.5) * 3.0;
-
-    const spawnZ = sideChoice === 'hood' ? -24 - Math.random() * 10 : -14 - Math.random() * 10;
-
-    const data: ZombieData = {
+    const data = createLogicalZombieSpawn({
       id: this.nextZombieId++,
       archetype,
-      state: 'SPRINTING',
-      side: sideChoice,
-      slot: 0,
-      x: spawnX,
-      y: 0,
-      z: spawnZ,
-      vx: 0,
-      vy: 0,
-      vz: 0,
-      hp: cfg.hp,
-      maxHp: cfg.hp,
-      weight: cfg.weight,
-      stunTimer: 0,
-      hitFlash: 0,
-      animPhase: Math.random() * Math.PI * 2,
-      clingTime: 0,
-      active: true,
-    };
+      playerX: this.player.x,
+      obstacles: this.obstacles.getActiveData(),
+    });
     const rig = buildZombieRig(archetype, this.textures);
     rig.root.position.set(data.x, data.y, data.z);
     this.scene.add(rig.root);
     this.zombies.push({ data, rig });
   }
 
+  private detachZombieToScene(entry: ZombieEntry): void {
+    if (entry.rig.root.parent === this.vehicleRig.bodyGroup) {
+      const wp = new THREE.Vector3();
+      entry.rig.root.getWorldPosition(wp);
+      this.vehicleRig.bodyGroup.remove(entry.rig.root);
+      this.scene.add(entry.rig.root);
+      entry.data.x = wp.x;
+      entry.data.y = wp.y;
+      entry.data.z = wp.z;
+      entry.rig.root.position.copy(wp);
+    }
+  }
+
   private clearZombies(): void {
     for (const z of this.zombies) {
-      this.scene.remove(z.rig.root);
+      if (z.rig.root.parent) z.rig.root.parent.remove(z.rig.root);
       z.rig.dispose();
     }
     this.zombies = [];
   }
 
   private launchZombieRagdoll(z: ZombieData, dirX: number, speedZ: number): void {
+    const entry = this.zombies.find((e) => e.data.id === z.id);
+    if (entry) this.detachZombieToScene(entry);
     z.state = 'RAGDOLL_LAUNCHED';
     z.vx = dirX * (7.5 + Math.random() * 5.0);
     z.vy = 5.0 + Math.random() * 4.5;
@@ -557,6 +546,7 @@ export class GameEngine {
     if (dir.biomeIndex !== this.currentBiomeIdx) {
       this.currentBiomeIdx = dir.biomeIndex;
       this.currentBiome = dir.biome;
+      this.vehicleRig.setHeadlightsEnabled(dir.biomeIndex >= 1, dir.biomeIndex === 2 ? 1.2 : 0.95);
       this.bus.emit('BIOME_CHANGE', { biome: dir.biome.id, index: dir.biomeIndex });
     }
 
@@ -661,61 +651,22 @@ export class GameEngine {
       this.particles.emitSmoke(fx, fy, fz, 1, true);
     });
 
-    // Update zombies AI & cling damage
-    const halfW = this.derivedStats.width * 0.5;
+    // Update zombies using logical parabolic jump physics & vehicle-local clinging
     for (let i = this.zombies.length - 1; i >= 0; i--) {
       const entry = this.zombies[i];
       const z = entry.data;
-      if (z.hitFlash > 0) z.hitFlash = Math.max(0, z.hitFlash - dt * 5);
-      if (z.stunTimer > 0) z.stunTimer = Math.max(0, z.stunTimer - dt);
 
-      if (z.state === 'SPRINTING') {
-        const slotX =
-          z.side === 'left'
-            ? this.player.x - halfW - 0.35
-            : z.side === 'right'
-              ? this.player.x + halfW + 0.35
-              : this.player.x;
-        const targetZ = z.side === 'hood' ? -this.derivedStats.length * 0.48 : 0.25;
-
-        const dz = targetZ - z.z;
-        const dx = slotX - z.x;
-        z.x += Math.sign(dx) * Math.min(Math.abs(dx), 6.2 * dt);
-        z.z += Math.sign(dz) * Math.min(Math.abs(dz), (z.stunTimer > 0 ? 4.5 : 15.5) * dt);
-
-        if (Math.abs(dz) < 1.8 && Math.abs(dx) < 1.65) {
-          const slot = this.findFreeSlot(z.side);
-          if (slot !== null) {
-            z.state = 'LEAPING';
-            z.slot = slot;
-            z.vy = 4.2;
-          } else {
-            // No free slot, keep chasing briefly then fall back
-            z.z += 12 * dt;
-          }
-        }
-        if (z.z > 22) {
-          this.removeZombieAt(i);
-          continue;
-        }
-      } else if (z.state === 'LEAPING') {
-        const anchor = this.getClingAnchor(z);
-        z.x += (anchor.x - z.x) * Math.min(1, dt * 14);
-        z.z += (anchor.z - z.z) * Math.min(1, dt * 14);
-        z.y += (anchor.y - z.y) * Math.min(1, dt * 10);
-        if (Math.hypot(anchor.x - z.x, anchor.z - z.z) < 0.25) {
-          z.state = 'CLINGING';
-          z.clingTime = 0;
-          this.bus.emit('ZOMBIE_CLING', { archetype: z.archetype, side: z.side, slot: z.slot });
-        }
-      } else if (z.state === 'CLINGING') {
-        const anchor = this.getClingAnchor(z);
-        z.x = anchor.x;
-        z.y = anchor.y;
-        z.z = anchor.z;
+      if (z.state === 'CLINGING') {
+        if (z.hitFlash > 0) z.hitFlash = Math.max(0, z.hitFlash - dt * 5);
+        if (z.stunTimer > 0) z.stunTimer = Math.max(0, z.stunTimer - dt);
+        const local = getLocalClingAnchor(z.side, z.slot, this.derivedStats.width, this.derivedStats.length);
+        entry.rig.root.position.set(local.x, local.y, local.z);
+        // Keep world data approx synced for weapon tracers & radius checks
+        z.x = this.player.x + local.x;
+        z.y = local.y;
+        z.z = local.z;
         z.clingTime += dt;
 
-        // Periodic chassis claw damage
         const dps = ZOMBIES[z.archetype].damagePerSec * (z.stunTimer > 0 ? 0.2 : 1.0);
         this.player.armor -= dps * dt;
         if (this.player.armor <= 0) {
@@ -723,22 +674,57 @@ export class GameEngine {
           this.triggerGameOver('wrecked');
           return;
         }
-      } else if (z.state === 'RAGDOLL_LAUNCHED') {
-        z.vy -= 21 * dt;
-        z.x += z.vx * dt;
-        z.y += z.vy * dt;
-        z.z += z.vz * dt;
-        if (z.y < 0.15) {
-          z.y = 0.15;
-          z.vy = Math.abs(z.vy) * 0.25;
-        }
-        if (z.z > 28 || Math.abs(z.x) > 22) {
+        animateZombieRig(entry.rig, z, this.time, true);
+        continue;
+      }
+
+      const ev = stepZombieLogic(z, {
+        dt,
+        playerX: this.player.x,
+        playerSpeed: this.player.speed,
+        vehicleWidth: this.derivedStats.width,
+        vehicleLength: this.derivedStats.length,
+        nitroActive: this.player.nitroActive,
+        ramPower: this.derivedStats.ramPower,
+        findFreeSlot: (side) => this.findFreeSlot(side),
+      });
+
+      if (ev) {
+        if (ev.kind === 'despawn') {
           this.removeZombieAt(i);
           continue;
+        } else if (ev.kind === 'cling') {
+          // Parent directly onto vehicleRig.bodyGroup so it rolls/pitches with the car!
+          this.scene.remove(entry.rig.root);
+          this.vehicleRig.bodyGroup.add(entry.rig.root);
+          const local = getLocalClingAnchor(z.side, z.slot, this.derivedStats.width, this.derivedStats.length);
+          entry.rig.root.position.set(local.x, local.y, local.z);
+          this.player.rollVel += (z.side === 'left' ? 1 : z.side === 'right' ? -1 : 0) * 1.45;
+          this.bus.emit('ZOMBIE_CLING', { archetype: z.archetype, side: z.side, slot: z.slot });
+          animateZombieRig(entry.rig, z, this.time, true);
+          continue;
+        } else if (ev.kind === 'dodged') {
+          this.player.score += 75;
+          this.bus.emit('ZOMBIE_DODGED', { side: z.side, x: z.x, z: z.z });
+        } else if (ev.kind === 'roadkill') {
+          const cfg = ZOMBIES[z.archetype];
+          this.player.kills += 1;
+          this.player.scrapEarned += cfg.scrapReward;
+          this.player.score += cfg.scoreReward;
+          this.player.combo += 1;
+          this.player.comboTimer = COMBO_DURATION;
+          if (this.player.combo > this.player.maxCombo) this.player.maxCombo = this.player.combo;
+          this.shakeIntensity = Math.max(this.shakeIntensity, 0.24);
+          this.audio.playCrash();
+          void this.native.haptic('medium');
+          this.launchZombieRagdoll(z, z.x >= this.player.x ? 1 : -1, 22);
+          this.particles.emitBloodBurst(z.x, 0.9, z.z, 12);
+          this.bus.emit('ROADKILL', { archetype: z.archetype, x: z.x, z: z.z, scrap: cfg.scrapReward });
+          if (cfg.explodes) this.triggerChainExplosion(z.x, z.z, 4.8, 'volatile');
         }
       }
 
-      animateZombieRig(entry.rig, z, this.time, this.player.roll);
+      animateZombieRig(entry.rig, z, this.time, false);
     }
 
     // Evaluate Crash / Scrape / Near-Miss / Supply collisions
@@ -831,28 +817,9 @@ export class GameEngine {
     }
   }
 
-  private getClingAnchor(z: ZombieData): { x: number; y: number; z: number } {
-    const halfW = this.derivedStats.width * 0.5 + 0.16;
-    if (z.side === 'hood') {
-      const offsetX = (z.slot === 0 ? -0.45 : 0.45);
-      return {
-        x: this.player.x + offsetX,
-        y: 0.72,
-        z: -this.derivedStats.length * 0.42,
-      };
-    }
-    const zOffsets = [-0.75, 0.25, 1.2];
-    const sideSign = z.side === 'left' ? -1 : 1;
-    return {
-      x: this.player.x + sideSign * halfW,
-      y: 0.1,
-      z: zOffsets[z.slot % 3],
-    };
-  }
-
   private removeZombieAt(idx: number): void {
     const e = this.zombies[idx];
-    this.scene.remove(e.rig.root);
+    if (e.rig.root.parent) e.rig.root.parent.remove(e.rig.root);
     e.rig.dispose();
     this.zombies.splice(idx, 1);
   }
@@ -862,11 +829,11 @@ export class GameEngine {
     this.vehicleRig.bodyGroup.rotation.z = this.player.roll;
     this.vehicleRig.bodyGroup.rotation.x = this.player.pitch;
 
-    // Spin wheels proportionally to speed
+    // Spin wheels proportionally to speed (YXZ order lets front wheels steer around Y and spin around X)
     const wheelSpin = this.player.speed * dt * 2.4;
     for (const wh of this.vehicleRig.wheels) {
-      wh.children[0].rotation.x -= wheelSpin;
-      wh.children[1].rotation.x -= wheelSpin;
+      wh.rotation.order = 'YXZ';
+      wh.rotation.x -= wheelSpin;
     }
     for (const fw of this.vehicleRig.frontWheels) {
       fw.rotation.y = -this.player.steerAngle;
@@ -1002,11 +969,11 @@ export class GameEngine {
         true
       );
     } else if (this.state === 'MENU') {
-      // Gentle living highway backdrop behind garage showcase
-      this.highway.update(rawDt, 8.5, 0.7, 1.8, this.time);
-      this.particles.update(rawDt, 8.5, 0.25, 0.45);
+      // Gritty dry daylight highway backdrop behind live 3D garage showcase
+      this.highway.update(rawDt, 6.5, 0.24, 0.0, this.time);
+      this.particles.update(rawDt, 6.5, 0.0, 0.15);
       this.updateVehicleVisuals(rawDt);
-      this.audio.updateAmbient(0.1, false, 0.2, false);
+      this.audio.updateAmbient(0.08, false, 0.0, false);
     } else if (this.state === 'GAME_OVER' && this.slowMoTimer > 0) {
       this.slowMoTimer = Math.max(0, this.slowMoTimer - rawDt);
       this.particles.update(rawDt * 0.28, this.player.speed * 0.2, this.currentBiome.rainIntensity, 0.5);

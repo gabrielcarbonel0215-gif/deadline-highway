@@ -79,6 +79,16 @@ function makeZombie(id: number, archetype: ZombieData['archetype'], side: Zombie
     animPhase: 0,
     clingTime: 0,
     active: true,
+    facingYaw: 0,
+    crouchTimer: 0,
+    leapStartX: 0,
+    leapStartY: 0,
+    leapStartZ: 0,
+    leapTargetX: 0,
+    leapElapsed: 0,
+    leapDuration: 0.36,
+    leapPeakY: 1.3,
+    missed: false,
   };
 }
 

@@ -9,13 +9,16 @@ export interface PBRTextureSet {
 export interface ProceduralTextureLibrary {
   road: PBRTextureSet;
   shoulder: PBRTextureSet;
+  canyonRock: PBRTextureSet;
   concrete: PBRTextureSet;
   rustedMetal: PBRTextureSet;
+  carBody: PBRTextureSet;
   carbonFiber: THREE.CanvasTexture;
   signQuarantine: THREE.CanvasTexture;
   signHighway: THREE.CanvasTexture;
   hazardStripe: THREE.CanvasTexture;
-  zombieSkin: THREE.CanvasTexture;
+  zombieSkin: PBRTextureSet;
+  zombieCloth: THREE.CanvasTexture;
   softGlow: THREE.CanvasTexture;
   smokePuff: THREE.CanvasTexture;
   sparkStreak: THREE.CanvasTexture;
@@ -33,10 +36,6 @@ function mulberry32(seed: number): () => number {
   };
 }
 
-/**
- * Converts a grayscale heightfield (0..255) canvas to a tangent-space normal map
- * using a Sobel 3x3 gradient filter.
- */
 function heightToNormalCanvas(heightData: Float32Array, size: number, strength: number): HTMLCanvasElement {
   const canvas = document.createElement('canvas');
   canvas.width = size;
@@ -90,9 +89,7 @@ function finalizeTexture(
   tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(repeatX, repeatY);
   tex.anisotropy = anisotropy;
-  if (isColor) {
-    tex.colorSpace = THREE.SRGBColorSpace;
-  }
+  if (isColor) tex.colorSpace = THREE.SRGBColorSpace;
   tex.needsUpdate = true;
   return tex;
 }
@@ -113,51 +110,48 @@ function buildRoadTextures(anisotropy: number): PBRTextureSet {
 
   const height = new Float32Array(size * size);
 
-  // Base dark wet asphalt
-  cCtx.fillStyle = '#25272b';
+  cCtx.fillStyle = '#333539';
   cCtx.fillRect(0, 0, size, size);
-  rCtx.fillStyle = '#c8c8c8'; // ~0.78 base roughness
+  rCtx.fillStyle = '#d4d4d4';
   rCtx.fillRect(0, 0, size, size);
 
-  // Aggregate mineral grain
+  // Subtle realistic mineral grain (no noisy bumps)
   const imgC = cCtx.getImageData(0, 0, size, size);
   const imgR = rCtx.getImageData(0, 0, size, size);
   for (let i = 0; i < size * size; i++) {
-    const n = (rng() - 0.5) * 26;
+    const n = (rng() - 0.5) * 14;
     const x = i % size;
     const y = (i / size) | 0;
-    // Slight longitudinal tire wear darkening along the 4 lanes
-    const laneMod = Math.sin((x / size) * Math.PI * 8);
-    const wear = Math.max(0, laneMod) * -8;
+    const tireWave = Math.sin((x / size) * Math.PI * 8);
+    const wear = Math.max(0, tireWave) * -9;
+    const dustEdge = Math.pow(Math.max(0, Math.abs((x / size) * 2 - 1) - 0.72) / 0.28, 2);
 
     const p = i * 4;
-    imgC.data[p] = Math.max(18, Math.min(255, 38 + n + wear));
-    imgC.data[p + 1] = Math.max(18, Math.min(255, 40 + n + wear));
-    imgC.data[p + 2] = Math.max(20, Math.min(255, 44 + n + wear));
+    imgC.data[p] = Math.max(22, Math.min(255, 52 + n + wear + dustEdge * 38));
+    imgC.data[p + 1] = Math.max(22, Math.min(255, 53 + n + wear + dustEdge * 30));
+    imgC.data[p + 2] = Math.max(24, Math.min(255, 56 + n + wear + dustEdge * 18));
     imgC.data[p + 3] = 255;
 
-    const rBase = Math.max(120, Math.min(245, 198 + n * 1.1 + wear * 2.8));
+    const rBase = Math.max(150, Math.min(248, 212 + n * 0.9 + wear * 2.2));
     imgR.data[p] = rBase;
     imgR.data[p + 1] = rBase;
     imgR.data[p + 2] = rBase;
     imgR.data[p + 3] = 255;
 
-    height[y * size + x] = 0.5 + n * 0.015;
+    height[y * size + x] = 0.5 + n * 0.008;
   }
   cCtx.putImageData(imgC, 0, 0);
   rCtx.putImageData(imgR, 0, 0);
 
-  // Reflective rain puddles (low roughness patches + darker albedo)
-  for (let i = 0; i < 16; i++) {
+  // Subtle weathered patches & shallow rain puddles
+  for (let i = 0; i < 12; i++) {
     const px = rng() * size;
     const py = rng() * size;
-    const rx = 45 + rng() * 110;
-    const ry = 70 + rng() * 190;
-
+    const rx = 50 + rng() * 110;
+    const ry = 85 + rng() * 210;
     const cg = cCtx.createRadialGradient(px, py, rx * 0.1, px, py, Math.max(rx, ry));
-    cg.addColorStop(0, 'rgba(10, 14, 19, 0.55)');
-    cg.addColorStop(0.7, 'rgba(14, 18, 24, 0.28)');
-    cg.addColorStop(1, 'rgba(14, 18, 24, 0)');
+    cg.addColorStop(0, 'rgba(20, 22, 26, 0.32)');
+    cg.addColorStop(1, 'rgba(20, 22, 26, 0)');
     cCtx.save();
     cCtx.translate(px, py);
     cCtx.scale(rx / Math.max(rx, ry), ry / Math.max(rx, ry));
@@ -167,10 +161,9 @@ function buildRoadTextures(anisotropy: number): PBRTextureSet {
     cCtx.fill();
     cCtx.restore();
 
-    const rg = rCtx.createRadialGradient(px, py, rx * 0.08, px, py, Math.max(rx, ry));
-    rg.addColorStop(0, 'rgba(26, 26, 26, 0.96)'); // mirror-wet 0.10 roughness
-    rg.addColorStop(0.65, 'rgba(55, 55, 55, 0.72)');
-    rg.addColorStop(1, 'rgba(200, 200, 200, 0)');
+    const rg = rCtx.createRadialGradient(px, py, rx * 0.1, px, py, Math.max(rx, ry));
+    rg.addColorStop(0, 'rgba(42, 42, 42, 0.85)');
+    rg.addColorStop(1, 'rgba(210, 210, 210, 0)');
     rCtx.save();
     rCtx.translate(px, py);
     rCtx.scale(rx / Math.max(rx, ry), ry / Math.max(rx, ry));
@@ -181,67 +174,63 @@ function buildRoadTextures(anisotropy: number): PBRTextureSet {
     rCtx.restore();
   }
 
-  // Cracks etched into asphalt & heightmap
-  cCtx.strokeStyle = 'rgba(12, 12, 14, 0.65)';
-  cCtx.lineWidth = 2.5;
-  for (let i = 0; i < 24; i++) {
+  // Organic cracks
+  cCtx.strokeStyle = 'rgba(18, 18, 20, 0.55)';
+  cCtx.lineWidth = 2;
+  for (let i = 0; i < 20; i++) {
     let cx = rng() * size;
     let cy = rng() * size;
     cCtx.beginPath();
     cCtx.moveTo(cx, cy);
-    for (let s = 0; s < 12; s++) {
-      cx += (rng() - 0.5) * 42;
-      cy += (rng() - 0.35) * 48;
+    for (let s = 0; s < 10; s++) {
+      cx += (rng() - 0.5) * 40;
+      cy += (rng() - 0.3) * 44;
       cCtx.lineTo(cx, cy);
       const ix = ((Math.round(cx) % size) + size) % size;
       const iy = ((Math.round(cy) % size) + size) % size;
-      height[iy * size + ix] = 0.05;
+      height[iy * size + ix] = 0.12;
     }
     cCtx.stroke();
   }
 
-  // Tire skid marks
-  cCtx.fillStyle = 'rgba(10, 10, 12, 0.26)';
-  for (let i = 0; i < 12; i++) {
+  // Tire skid streaks
+  cCtx.fillStyle = 'rgba(16, 16, 18, 0.22)';
+  for (let i = 0; i < 10; i++) {
     const sx = (0.14 + rng() * 0.72) * size;
     const sy = rng() * size;
     const sh = 140 + rng() * 240;
-    cCtx.fillRect(sx, sy, 12, sh);
-    cCtx.fillRect(sx + 38, sy + 12, 12, sh - 18);
+    cCtx.fillRect(sx, sy, 11, sh);
+    cCtx.fillRect(sx + 36, sy + 14, 11, sh - 22);
   }
 
-  // Worn edge solid white lines
-  cCtx.fillStyle = 'rgba(225, 220, 205, 0.78)';
-  cCtx.fillRect(28, 0, 16, size);
-  cCtx.fillRect(size - 44, 0, 16, size);
+  // Painted lines (slightly faded, dusty)
+  cCtx.fillStyle = 'rgba(218, 212, 198, 0.76)';
+  cCtx.fillRect(28, 0, 14, size);
+  cCtx.fillRect(size - 42, 0, 14, size);
 
-  // Center double yellow highway divider
-  cCtx.fillStyle = 'rgba(232, 174, 48, 0.85)';
-  cCtx.fillRect(size * 0.5 - 17, 0, 11, size);
-  cCtx.fillRect(size * 0.5 + 6, 0, 11, size);
+  cCtx.fillStyle = 'rgba(214, 166, 56, 0.8)';
+  cCtx.fillRect(size * 0.5 - 16, 0, 10, size);
+  cCtx.fillRect(size * 0.5 + 6, 0, 10, size);
 
-  // Dashed lane dividers (lanes at 0.25 and 0.75)
-  cCtx.fillStyle = 'rgba(230, 226, 212, 0.75)';
+  cCtx.fillStyle = 'rgba(218, 214, 200, 0.7)';
   for (const laneFrac of [0.25, 0.75]) {
-    const lx = size * laneFrac - 6;
+    const lx = size * laneFrac - 5;
     for (let y = 40; y < size; y += 256) {
-      cCtx.fillRect(lx, y, 12, 128);
+      cCtx.fillRect(lx, y, 10, 124);
     }
   }
 
-  // Weathering dust blotches over paint
-  for (let i = 0; i < 90; i++) {
-    cCtx.fillStyle = `rgba(38, 34, 30, ${0.15 + rng() * 0.25})`;
+  // Sand / wear patches obscuring paint
+  for (let i = 0; i < 75; i++) {
+    cCtx.fillStyle = `rgba(68, 60, 48, ${0.14 + rng() * 0.2})`;
     cCtx.beginPath();
-    cCtx.ellipse(rng() * size, rng() * size, 12 + rng() * 26, 8 + rng() * 18, rng() * Math.PI, 0, Math.PI * 2);
+    cCtx.ellipse(rng() * size, rng() * size, 12 + rng() * 28, 8 + rng() * 18, rng() * Math.PI, 0, Math.PI * 2);
     cCtx.fill();
   }
 
-  const normalCanvas = heightToNormalCanvas(height, size, 3.2);
-
   return {
     map: finalizeTexture(colorCanvas, true, 1, 1, anisotropy),
-    normalMap: finalizeTexture(normalCanvas, false, 1, 1, anisotropy),
+    normalMap: finalizeTexture(heightToNormalCanvas(height, size, 1.4), false, 1, 1, anisotropy),
     roughnessMap: finalizeTexture(roughCanvas, false, 1, 1, anisotropy),
   };
 }
@@ -249,70 +238,26 @@ function buildRoadTextures(anisotropy: number): PBRTextureSet {
 function buildShoulderTextures(anisotropy: number): PBRTextureSet {
   const size = 512;
   const rng = mulberry32(8831);
-
-  const colorCanvas = document.createElement('canvas');
-  colorCanvas.width = size;
-  colorCanvas.height = size;
-  const cCtx = colorCanvas.getContext('2d')!;
-
-  const roughCanvas = document.createElement('canvas');
-  roughCanvas.width = size;
-  roughCanvas.height = size;
-  const rCtx = roughCanvas.getContext('2d')!;
-
-  const height = new Float32Array(size * size);
-  const imgC = cCtx.createImageData(size, size);
-  const imgR = rCtx.createImageData(size, size);
-
-  for (let i = 0; i < size * size; i++) {
-    const n = (rng() - 0.5) * 34;
-    const p = i * 4;
-    imgC.data[p] = Math.max(20, Math.min(255, 68 + n));
-    imgC.data[p + 1] = Math.max(18, Math.min(255, 56 + n * 0.9));
-    imgC.data[p + 2] = Math.max(16, Math.min(255, 46 + n * 0.8));
-    imgC.data[p + 3] = 255;
-
-    const rv = Math.max(175, Math.min(250, 224 + n));
-    imgR.data[p] = rv;
-    imgR.data[p + 1] = rv;
-    imgR.data[p + 2] = rv;
-    imgR.data[p + 3] = 255;
-    height[i] = 0.5 + n * 0.015;
-  }
-  cCtx.putImageData(imgC, 0, 0);
-  rCtx.putImageData(imgR, 0, 0);
-
-  return {
-    map: finalizeTexture(colorCanvas, true, 4, 4, anisotropy),
-    normalMap: finalizeTexture(heightToNormalCanvas(height, size, 4.0), false, 4, 4, anisotropy),
-    roughnessMap: finalizeTexture(roughCanvas, false, 4, 4, anisotropy),
-  };
-}
-
-function buildConcreteTextures(anisotropy: number): PBRTextureSet {
-  const size = 512;
-  const rng = mulberry32(4492);
-  const colorCanvas = document.createElement('canvas');
-  colorCanvas.width = size;
-  colorCanvas.height = size;
-  const cCtx = colorCanvas.getContext('2d')!;
-  const roughCanvas = document.createElement('canvas');
-  roughCanvas.width = size;
-  roughCanvas.height = size;
-  const rCtx = roughCanvas.getContext('2d')!;
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const cCtx = c.getContext('2d')!;
+  const r = document.createElement('canvas');
+  r.width = size;
+  r.height = size;
+  const rCtx = r.getContext('2d')!;
   const height = new Float32Array(size * size);
 
   const imgC = cCtx.createImageData(size, size);
   const imgR = rCtx.createImageData(size, size);
   for (let i = 0; i < size * size; i++) {
-    const n = (rng() - 0.5) * 28;
+    const n = (rng() - 0.5) * 26;
     const p = i * 4;
-    const v = Math.max(60, Math.min(220, 128 + n));
-    imgC.data[p] = v;
-    imgC.data[p + 1] = v - 2;
-    imgC.data[p + 2] = v - 5;
+    imgC.data[p] = Math.max(40, Math.min(255, 118 + n));
+    imgC.data[p + 1] = Math.max(36, Math.min(255, 98 + n * 0.9));
+    imgC.data[p + 2] = Math.max(28, Math.min(255, 76 + n * 0.8));
     imgC.data[p + 3] = 255;
-    const rv = Math.max(165, Math.min(248, 214 + n));
+    const rv = Math.max(190, Math.min(252, 232 + n));
     imgR.data[p] = rv;
     imgR.data[p + 1] = rv;
     imgR.data[p + 2] = rv;
@@ -322,50 +267,225 @@ function buildConcreteTextures(anisotropy: number): PBRTextureSet {
   cCtx.putImageData(imgC, 0, 0);
   rCtx.putImageData(imgR, 0, 0);
 
-  // Grime streaks at bottom
-  const grad = cCtx.createLinearGradient(0, size * 0.65, 0, size);
+  return {
+    map: finalizeTexture(c, true, 4, 4, anisotropy),
+    normalMap: finalizeTexture(heightToNormalCanvas(height, size, 2.2), false, 4, 4, anisotropy),
+    roughnessMap: finalizeTexture(r, false, 4, 4, anisotropy),
+  };
+}
+
+function buildCanyonRockTextures(anisotropy: number): PBRTextureSet {
+  const size = 512;
+  const rng = mulberry32(55129);
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const cCtx = c.getContext('2d')!;
+  const r = document.createElement('canvas');
+  r.width = size;
+  r.height = size;
+  const rCtx = r.getContext('2d')!;
+  const height = new Float32Array(size * size);
+
+  const imgC = cCtx.createImageData(size, size);
+  const imgR = rCtx.createImageData(size, size);
+  for (let y = 0; y < size; y++) {
+    const strata = Math.sin(y * 0.085) * 14 + Math.sin(y * 0.24) * 7 + Math.cos(y * 0.03) * 10;
+    for (let x = 0; x < size; x++) {
+      const i = y * size + x;
+      const grit = (rng() - 0.5) * 20;
+      const wave = Math.sin(x * 0.045 + y * 0.025) * 6;
+      const p = i * 4;
+      imgC.data[p] = Math.max(38, Math.min(255, 134 + strata + grit + wave));
+      imgC.data[p + 1] = Math.max(32, Math.min(255, 108 + strata * 0.82 + grit * 0.85));
+      imgC.data[p + 2] = Math.max(26, Math.min(255, 84 + strata * 0.65 + grit * 0.75));
+      imgC.data[p + 3] = 255;
+
+      const rv = Math.max(198, Math.min(254, 238 + grit));
+      imgR.data[p] = rv;
+      imgR.data[p + 1] = rv;
+      imgR.data[p + 2] = rv;
+      imgR.data[p + 3] = 255;
+      height[i] = 0.5 + (strata + grit) * 0.012;
+    }
+  }
+  cCtx.putImageData(imgC, 0, 0);
+  rCtx.putImageData(imgR, 0, 0);
+
+  return {
+    map: finalizeTexture(c, true, 2, 2, anisotropy),
+    normalMap: finalizeTexture(heightToNormalCanvas(height, size, 3.0), false, 2, 2, anisotropy),
+    roughnessMap: finalizeTexture(r, false, 2, 2, anisotropy),
+  };
+}
+
+function buildCarBodyTextures(anisotropy: number): PBRTextureSet {
+  const size = 512;
+  const rng = mulberry32(7721);
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const cCtx = c.getContext('2d')!;
+  const r = document.createElement('canvas');
+  r.width = size;
+  r.height = size;
+  const rCtx = r.getContext('2d')!;
+  const height = new Float32Array(size * size);
+  height.fill(0.5);
+
+  // Neutral bright base so vehicle color tints it faithfully
+  cCtx.fillStyle = '#e8e8e6';
+  cCtx.fillRect(0, 0, size, size);
+  rCtx.fillStyle = '#707070';
+  rCtx.fillRect(0, 0, size, size);
+
+  // Subtle brushed metal / weathered grime scratches
+  for (let i = 0; i < 65; i++) {
+    const x = rng() * size;
+    const y = rng() * size;
+    const len = 18 + rng() * 64;
+    cCtx.strokeStyle = `rgba(90, 86, 80, ${0.12 + rng() * 0.16})`;
+    cCtx.lineWidth = 1;
+    cCtx.beginPath();
+    cCtx.moveTo(x, y);
+    cCtx.lineTo(x + (rng() - 0.5) * 14, y + len);
+    cCtx.stroke();
+  }
+
+  // Panel seams & rivets along vehicle body
+  cCtx.strokeStyle = 'rgba(28, 30, 34, 0.55)';
+  cCtx.lineWidth = 2.5;
+  rCtx.strokeStyle = 'rgba(215, 215, 215, 0.8)';
+  rCtx.lineWidth = 4;
+  for (const py of [132, 256, 384]) {
+    cCtx.beginPath();
+    cCtx.moveTo(0, py);
+    cCtx.lineTo(size, py);
+    cCtx.stroke();
+    rCtx.beginPath();
+    rCtx.moveTo(0, py);
+    rCtx.lineTo(size, py);
+    rCtx.stroke();
+    for (let x = 0; x < size; x++) {
+      height[py * size + x] = 0.18;
+      if (py + 1 < size) height[(py + 1) * size + x] = 0.22;
+    }
+  }
+  for (const px of [128, 384]) {
+    cCtx.beginPath();
+    cCtx.moveTo(px, 0);
+    cCtx.lineTo(px, size);
+    cCtx.stroke();
+    for (let y = 0; y < size; y++) {
+      height[y * size + px] = 0.2;
+    }
+  }
+
+  // Dust & mud splatter along lower sides
+  for (let i = 0; i < 45; i++) {
+    const x = rng() * size;
+    const y = rng() * size;
+    const rad = 10 + rng() * 34;
+    const g = cCtx.createRadialGradient(x, y, 2, x, y, rad);
+    g.addColorStop(0, `rgba(110, 92, 72, ${0.14 + rng() * 0.18})`);
+    g.addColorStop(1, 'rgba(110, 92, 72, 0)');
+    cCtx.fillStyle = g;
+    cCtx.beginPath();
+    cCtx.arc(x, y, rad, 0, Math.PI * 2);
+    cCtx.fill();
+
+    const rg = rCtx.createRadialGradient(x, y, 2, x, y, rad);
+    rg.addColorStop(0, 'rgba(220, 220, 220, 0.7)');
+    rg.addColorStop(1, 'rgba(112, 112, 112, 0)');
+    rCtx.fillStyle = rg;
+    rCtx.beginPath();
+    rCtx.arc(x, y, rad, 0, Math.PI * 2);
+    rCtx.fill();
+  }
+
+  return {
+    map: finalizeTexture(c, true, 1, 1, anisotropy),
+    normalMap: finalizeTexture(heightToNormalCanvas(height, size, 2.2), false, 1, 1, anisotropy),
+    roughnessMap: finalizeTexture(r, false, 1, 1, anisotropy),
+  };
+}
+
+function buildConcreteTextures(anisotropy: number): PBRTextureSet {
+  const size = 512;
+  const rng = mulberry32(4492);
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const cCtx = c.getContext('2d')!;
+  const r = document.createElement('canvas');
+  r.width = size;
+  r.height = size;
+  const rCtx = r.getContext('2d')!;
+  const height = new Float32Array(size * size);
+
+  const imgC = cCtx.createImageData(size, size);
+  const imgR = rCtx.createImageData(size, size);
+  for (let i = 0; i < size * size; i++) {
+    const n = (rng() - 0.5) * 26;
+    const p = i * 4;
+    const v = Math.max(85, Math.min(220, 152 + n));
+    imgC.data[p] = v;
+    imgC.data[p + 1] = v - 3;
+    imgC.data[p + 2] = v - 8;
+    imgC.data[p + 3] = 255;
+    const rv = Math.max(175, Math.min(248, 222 + n));
+    imgR.data[p] = rv;
+    imgR.data[p + 1] = rv;
+    imgR.data[p + 2] = rv;
+    imgR.data[p + 3] = 255;
+    height[i] = 0.5 + n * 0.012;
+  }
+  cCtx.putImageData(imgC, 0, 0);
+  rCtx.putImageData(imgR, 0, 0);
+
+  const grad = cCtx.createLinearGradient(0, size * 0.62, 0, size);
   grad.addColorStop(0, 'rgba(30,25,20,0)');
-  grad.addColorStop(1, 'rgba(28,22,18,0.55)');
+  grad.addColorStop(1, 'rgba(32,26,20,0.48)');
   cCtx.fillStyle = grad;
   cCtx.fillRect(0, 0, size, size);
 
-  // Top orange/black hazard band
-  cCtx.fillStyle = '#d98a1c';
-  cCtx.fillRect(0, 0, size, 88);
-  cCtx.fillStyle = '#1d1d1f';
-  for (let x = -88; x < size + 88; x += 64) {
+  // Subtle faded hazard band
+  cCtx.fillStyle = 'rgba(204, 134, 34, 0.85)';
+  cCtx.fillRect(0, 20, size, 48);
+  cCtx.fillStyle = 'rgba(24, 24, 26, 0.85)';
+  for (let x = -64; x < size + 64; x += 64) {
     cCtx.beginPath();
-    cCtx.moveTo(x, 0);
-    cCtx.lineTo(x + 32, 0);
-    cCtx.lineTo(x - 12, 88);
-    cCtx.lineTo(x - 44, 88);
+    cCtx.moveTo(x, 20);
+    cCtx.lineTo(x + 30, 20);
+    cCtx.lineTo(x - 10, 68);
+    cCtx.lineTo(x - 40, 68);
     cCtx.closePath();
     cCtx.fill();
   }
 
   return {
-    map: finalizeTexture(colorCanvas, true, 1, 1, anisotropy),
-    normalMap: finalizeTexture(heightToNormalCanvas(height, size, 3.0), false, 1, 1, anisotropy),
-    roughnessMap: finalizeTexture(roughCanvas, false, 1, 1, anisotropy),
+    map: finalizeTexture(c, true, 1, 1, anisotropy),
+    normalMap: finalizeTexture(heightToNormalCanvas(height, size, 2.5), false, 1, 1, anisotropy),
+    roughnessMap: finalizeTexture(r, false, 1, 1, anisotropy),
   };
 }
 
 function buildRustedMetalTextures(anisotropy: number): PBRTextureSet {
   const size = 512;
   const rng = mulberry32(9917);
-  const colorCanvas = document.createElement('canvas');
-  colorCanvas.width = size;
-  colorCanvas.height = size;
-  const cCtx = colorCanvas.getContext('2d')!;
-  const roughCanvas = document.createElement('canvas');
-  roughCanvas.width = size;
-  roughCanvas.height = size;
-  const rCtx = roughCanvas.getContext('2d')!;
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const cCtx = c.getContext('2d')!;
+  const r = document.createElement('canvas');
+  r.width = size;
+  r.height = size;
+  const rCtx = r.getContext('2d')!;
   const height = new Float32Array(size * size);
 
-  cCtx.fillStyle = '#5a5f64';
+  cCtx.fillStyle = '#666b70';
   cCtx.fillRect(0, 0, size, size);
-  rCtx.fillStyle = '#969696';
+  rCtx.fillStyle = '#9e9e9e';
   rCtx.fillRect(0, 0, size, size);
 
   for (let i = 0; i < 65; i++) {
@@ -373,7 +493,7 @@ function buildRustedMetalTextures(anisotropy: number): PBRTextureSet {
     const y = rng() * size;
     const rad = 18 + rng() * 68;
     const cg = cCtx.createRadialGradient(x, y, 2, x, y, rad);
-    cg.addColorStop(0, `rgba(118, 56, 26, ${0.45 + rng() * 0.45})`);
+    cg.addColorStop(0, `rgba(118, 56, 26, ${0.42 + rng() * 0.4})`);
     cg.addColorStop(1, 'rgba(90, 46, 24, 0)');
     cCtx.fillStyle = cg;
     cCtx.beginPath();
@@ -388,15 +508,12 @@ function buildRustedMetalTextures(anisotropy: number): PBRTextureSet {
     rCtx.arc(x, y, rad, 0, Math.PI * 2);
     rCtx.fill();
   }
-
-  for (let i = 0; i < size * size; i++) {
-    height[i] = 0.5 + (rng() - 0.5) * 0.25;
-  }
+  for (let i = 0; i < size * size; i++) height[i] = 0.5 + (rng() - 0.5) * 0.2;
 
   return {
-    map: finalizeTexture(colorCanvas, true, 1, 1, anisotropy),
-    normalMap: finalizeTexture(heightToNormalCanvas(height, size, 2.2), false, 1, 1, anisotropy),
-    roughnessMap: finalizeTexture(roughCanvas, false, 1, 1, anisotropy),
+    map: finalizeTexture(c, true, 1, 1, anisotropy),
+    normalMap: finalizeTexture(heightToNormalCanvas(height, size, 1.9), false, 1, 1, anisotropy),
+    roughnessMap: finalizeTexture(r, false, 1, 1, anisotropy),
   };
 }
 
@@ -425,7 +542,6 @@ function buildHighwaySign(title: string, subtitle: string, bg: string, accent: s
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, 1024, 256);
 
-  // Weathering grunge
   const rng = mulberry32(title.length * 777);
   for (let i = 0; i < 45; i++) {
     ctx.fillStyle = `rgba(20,16,12,${0.08 + rng() * 0.16})`;
@@ -433,13 +549,10 @@ function buildHighwaySign(title: string, subtitle: string, bg: string, accent: s
     ctx.arc(rng() * 1024, rng() * 256, 15 + rng() * 55, 0, Math.PI * 2);
     ctx.fill();
   }
-
-  // Border
   ctx.strokeStyle = accent;
   ctx.lineWidth = 10;
   ctx.strokeRect(18, 18, 988, 220);
 
-  // Text
   ctx.fillStyle = '#f4f1ea';
   ctx.font = 'bold 54px system-ui, -apple-system, sans-serif';
   ctx.textAlign = 'center';
@@ -461,7 +574,7 @@ function buildHazardStripe(): THREE.CanvasTexture {
   c.width = 256;
   c.height = 64;
   const ctx = c.getContext('2d')!;
-  ctx.fillStyle = '#e69b19';
+  ctx.fillStyle = '#d99124';
   ctx.fillRect(0, 0, 256, 64);
   ctx.fillStyle = '#141414';
   for (let x = -64; x < 320; x += 64) {
@@ -476,19 +589,88 @@ function buildHazardStripe(): THREE.CanvasTexture {
   return finalizeTexture(c, true, 3, 1, 4);
 }
 
-function buildZombieSkin(): THREE.CanvasTexture {
+function buildZombieSkinTextures(anisotropy: number): PBRTextureSet {
   const size = 256;
   const rng = mulberry32(31337);
   const c = document.createElement('canvas');
   c.width = size;
   c.height = size;
   const ctx = c.getContext('2d')!;
-  ctx.fillStyle = '#b4b8ae';
+  const r = document.createElement('canvas');
+  r.width = size;
+  r.height = size;
+  const rCtx = r.getContext('2d')!;
+  const height = new Float32Array(size * size);
+
+  ctx.fillStyle = '#b4b8ac';
   ctx.fillRect(0, 0, size, size);
-  for (let i = 0; i < 80; i++) {
-    ctx.fillStyle = `rgba(${70 + (rng() * 45) | 0}, ${42 + (rng() * 30) | 0}, ${40 + (rng() * 20) | 0}, ${0.15 + rng() * 0.25})`;
+  rCtx.fillStyle = '#c8c8c8';
+  rCtx.fillRect(0, 0, size, size);
+
+  // Mottled necrotic skin, grime & blood blotches
+  for (let i = 0; i < 95; i++) {
+    const x = rng() * size;
+    const y = rng() * size;
+    const rad = 5 + rng() * 24;
+    const isBlood = i % 5 === 0;
+    ctx.fillStyle = isBlood
+      ? `rgba(88, 22, 18, ${0.22 + rng() * 0.28})`
+      : `rgba(${68 + (rng() * 35) | 0}, ${54 + (rng() * 28) | 0}, ${44 + (rng() * 18) | 0}, ${0.15 + rng() * 0.24})`;
     ctx.beginPath();
-    ctx.arc(rng() * size, rng() * size, 6 + rng() * 24, 0, Math.PI * 2);
+    ctx.arc(x, y, rad, 0, Math.PI * 2);
+    ctx.fill();
+    if (isBlood) {
+      rCtx.fillStyle = 'rgba(70, 70, 70, 0.55)';
+      rCtx.beginPath();
+      rCtx.arc(x, y, rad * 0.8, 0, Math.PI * 2);
+      rCtx.fill();
+    }
+  }
+
+  // Dark veins
+  ctx.strokeStyle = 'rgba(42, 48, 36, 0.45)';
+  ctx.lineWidth = 1.4;
+  for (let i = 0; i < 24; i++) {
+    let x = rng() * size;
+    let y = rng() * size;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    for (let s = 0; s < 5; s++) {
+      x += (rng() - 0.5) * 26;
+      y += (rng() - 0.5) * 26;
+      ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+  }
+
+  for (let i = 0; i < size * size; i++) {
+    height[i] = 0.5 + (rng() - 0.5) * 0.25;
+  }
+
+  return {
+    map: finalizeTexture(c, true, 1, 1, anisotropy),
+    normalMap: finalizeTexture(heightToNormalCanvas(height, size, 2.0), false, 1, 1, anisotropy),
+    roughnessMap: finalizeTexture(r, false, 1, 1, anisotropy),
+  };
+}
+
+function buildZombieCloth(): THREE.CanvasTexture {
+  const size = 256;
+  const rng = mulberry32(6619);
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = '#c4c2bc';
+  ctx.fillRect(0, 0, size, size);
+  for (let y = 0; y < size; y += 4) {
+    ctx.fillStyle = y % 8 === 0 ? 'rgba(0,0,0,0.06)' : 'rgba(255,255,255,0.04)';
+    ctx.fillRect(0, y, size, 2);
+  }
+  for (let i = 0; i < 55; i++) {
+    ctx.fillStyle = i % 3 === 0 ? 'rgba(82, 24, 20, 0.26)' : 'rgba(54, 46, 36, 0.28)';
+    ctx.beginPath();
+    ctx.ellipse(rng() * size, rng() * size, 8 + rng() * 26, 6 + rng() * 18, rng() * Math.PI, 0, Math.PI * 2);
     ctx.fill();
   }
   return finalizeTexture(c, true, 1, 1, 2);
@@ -515,33 +697,38 @@ export function createProceduralTextures(maxAnisotropy: number): ProceduralTextu
   const aniso = Math.min(8, Math.max(1, maxAnisotropy));
   const road = buildRoadTextures(aniso);
   const shoulder = buildShoulderTextures(aniso);
+  const canyonRock = buildCanyonRockTextures(aniso);
   const concrete = buildConcreteTextures(aniso);
   const rustedMetal = buildRustedMetalTextures(aniso);
+  const carBody = buildCarBodyTextures(aniso);
   const carbonFiber = buildCarbonFiber();
   const signQuarantine = buildHighwaySign('SECTOR 09 · CUARENTENA', 'EXTREMA PRECAUCIÓN  ▲  6.2 KM', '#17402c', '#f59e0b');
   const signHighway = buildHighwaySign('DEADLINE HWY 66', 'EVACUACIÓN SUR  →  ABIERTO', '#1b365d', '#e5e7eb');
   const hazardStripe = buildHazardStripe();
-  const zombieSkin = buildZombieSkin();
-  const softGlow = buildRadialSprite('rgba(255,255,255,1)', 'rgba(255,200,120,0.55)', 'rgba(255,120,20,0)');
-  const smokePuff = buildRadialSprite('rgba(190,185,175,0.65)', 'rgba(95,92,88,0.35)', 'rgba(30,28,28,0)');
-  const sparkStreak = buildRadialSprite('rgba(255,250,220,1)', 'rgba(255,165,40,0.9)', 'rgba(255,80,0,0)');
+  const zombieSkin = buildZombieSkinTextures(aniso);
+  const zombieCloth = buildZombieCloth();
+  const softGlow = buildRadialSprite('rgba(255,255,255,1)', 'rgba(255,200,120,0.5)', 'rgba(255,120,20,0)');
+  const smokePuff = buildRadialSprite('rgba(190,185,175,0.58)', 'rgba(95,92,88,0.32)', 'rgba(30,28,28,0)');
+  const sparkStreak = buildRadialSprite('rgba(255,250,220,1)', 'rgba(255,165,40,0.85)', 'rgba(255,80,0,0)');
 
   return {
     road,
     shoulder,
+    canyonRock,
     concrete,
     rustedMetal,
+    carBody,
     carbonFiber,
     signQuarantine,
     signHighway,
     hazardStripe,
     zombieSkin,
+    zombieCloth,
     softGlow,
     smokePuff,
     sparkStreak,
     dispose() {
-      const sets = [road, shoulder, concrete, rustedMetal];
-      for (const s of sets) {
+      for (const s of [road, shoulder, canyonRock, concrete, rustedMetal, carBody, zombieSkin]) {
         s.map.dispose();
         s.normalMap.dispose();
         s.roughnessMap.dispose();
@@ -550,7 +737,7 @@ export function createProceduralTextures(maxAnisotropy: number): ProceduralTextu
       signQuarantine.dispose();
       signHighway.dispose();
       hazardStripe.dispose();
-      zombieSkin.dispose();
+      zombieCloth.dispose();
       softGlow.dispose();
       smokePuff.dispose();
       sparkStreak.dispose();

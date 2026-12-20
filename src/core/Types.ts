@@ -18,7 +18,7 @@ export type WeaponId = 'pistol' | 'shotgun' | 'smg' | 'magnum' | 'railgun';
 export type WeaponStatKey = 'damage' | 'ammo' | 'fireRate';
 
 export type ZombieArchetype = 'runner' | 'brute' | 'leaper' | 'volatile' | 'riot';
-export type ZombieState = 'SPRINTING' | 'LEAPING' | 'CLINGING' | 'RAGDOLL_LAUNCHED' | 'DEAD';
+export type ZombieState = 'SPRINTING' | 'CROUCHING' | 'LEAPING' | 'CLINGING' | 'RAGDOLL_LAUNCHED' | 'DEAD';
 export type ClingSide = 'left' | 'right' | 'hood';
 export type FireSector = 'left' | 'right' | 'forward';
 
@@ -161,6 +161,17 @@ export interface ZombieData {
   animPhase: number;
   clingTime: number;
   active: boolean;
+  // Logical parabolic jump & orientation state
+  facingYaw: number;
+  crouchTimer: number;
+  leapStartX: number;
+  leapStartY: number;
+  leapStartZ: number;
+  leapTargetX: number;
+  leapElapsed: number;
+  leapDuration: number;
+  leapPeakY: number;
+  missed: boolean;
 }
 
 export interface MissionDef {
@@ -299,6 +310,8 @@ export interface GameEventMap {
   LIGHTNING_STRIKE: { intensity: number };
   MISSION_COMPLETED: { mission: ActiveMission };
   GAME_OVER: { stats: RunStats };
+  ZOMBIE_DODGED: { side: ClingSide; x: number; z: number };
+  ROADKILL: { archetype: ZombieArchetype; x: number; z: number; scrap: number };
   UI_CLICK: { subtle?: boolean };
   UI_BUY: { item: string };
 }

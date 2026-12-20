@@ -69,9 +69,17 @@ export class UIManager {
       const lang = this.engine.progression.getSettings().language;
       const name =
         lang === 'en'
-          ? ['ARID SUNSET', 'COASTAL STORM', 'QUARANTINE ZONE', 'BLOOD DAWN'][e.index]
-          : ['ATARDECER ÁRIDO', 'TORMENTA COSTERA', 'ZONA DE CUARENTENA', 'AMANECER DE SANGRE'][e.index];
+          ? ['ABANDONED HIGHWAY', 'COASTAL STORM', 'QUARANTINE ZONE', 'BLOOD DAWN'][e.index]
+          : ['AUTOPISTA ABANDONADA', 'TORMENTA COSTERA', 'ZONA DE CUARENTENA', 'AMANECER DE SANGRE'][e.index];
       this.showToast(`SECTOR 0${e.index + 1} · ${name}`, 'amber');
+    });
+    this.engine.bus.on('ZOMBIE_DODGED', () => {
+      const lang = this.engine.progression.getSettings().language;
+      this.showToast(lang === 'en' ? 'DODGED!' : 'EVASIÓN!', 'bone');
+    });
+    this.engine.bus.on('ROADKILL', (e) => {
+      const lang = this.engine.progression.getSettings().language;
+      this.showToast(`${lang === 'en' ? 'ROADKILL' : 'ATROPELLO'} · +${e.scrap}`, 'amber');
     });
     this.engine.bus.on('GAME_OVER', (e) => {
       this.lastStats = e.stats;

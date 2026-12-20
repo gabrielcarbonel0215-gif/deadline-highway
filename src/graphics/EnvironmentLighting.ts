@@ -20,29 +20,66 @@ const SKY_FRAG = /* glsl */ `
   uniform float uLightning;
   varying vec3 vWorldDir;
 
+  float hash(vec2 p) {
+    return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
+  }
+  float noise(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    vec2 u = f * f * (3.0 - 2.0 * f);
+    return mix(
+      mix(hash(i + vec2(0.0, 0.0)), hash(i + vec2(1.0, 0.0)), u.x),
+      mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x),
+      u.y
+    );
+  }
+  float fbm(vec2 p) {
+    float v = 0.0;
+    float a = 0.5;
+    for (int i = 0; i < 4; i++) {
+      v += a * noise(p);
+      p = p * 2.04 + vec2(3.1, 1.7);
+      a *= 0.5;
+    }
+    return v;
+  }
+
   void main() {
     vec3 dir = normalize(vWorldDir);
     float h = dir.y;
     vec3 col;
     if (h >= 0.0) {
-      float t = pow(clamp(h, 0.0, 1.0), 0.52);
+      float t = pow(clamp(h, 0.0, 1.0), 0.58);
       col = mix(uHorizonColor, uTopColor, t);
     } else {
       float t = pow(clamp(-h, 0.0, 1.0), 0.6);
       col = mix(uHorizonColor, uBottomColor, t);
     }
 
-    // Sun / moon glow + sharp disc
+    // Soft natural sun glow (no harsh neon disc)
     vec3 sDir = normalize(uSunDir);
     float sunAmt = max(dot(dir, sDir), 0.0);
-    col += uSunColor * pow(sunAmt, 14.0) * 0.55;
-    col += uSunColor * pow(sunAmt, 220.0) * 1.4;
+    col += uSunColor * pow(sunAmt, 12.0) * 0.24;
+    col += uSunColor * pow(sunAmt, 140.0) * 0.62;
 
-    // Subtle horizon band haze
-    float haze = exp(-abs(h) * 11.0);
-    col += uHorizonColor * haze * 0.25;
+    // Layered procedural FBM clouds above the horizon
+    if (h > 0.015) {
+      vec2 cuv = dir.xz / (h + 0.18) * 1.15;
+      float c1 = fbm(cuv);
+      float c2 = fbm(cuv * 2.1 + vec2(4.2, -2.5));
+      float cloudMask = smoothstep(0.42, 0.78, c1 * 0.7 + c2 * 0.3);
+      float horizonFade = smoothstep(0.015, 0.16, h);
+      vec3 cloudDark = mix(uTopColor * 0.68, uHorizonColor * 0.55, 0.4);
+      vec3 cloudLit = mix(uHorizonColor, uSunColor, 0.28 + pow(sunAmt, 5.0) * 0.45);
+      vec3 cloudCol = mix(cloudDark, cloudLit, smoothstep(0.32, 0.85, c2 + pow(sunAmt, 3.0) * 0.35));
+      col = mix(col, cloudCol, cloudMask * horizonFade * 0.68);
+    }
 
-    // Lightning sky flash
+    // Subtle atmospheric horizon haze band
+    float haze = exp(-abs(h) * 10.0);
+    col += uHorizonColor * haze * 0.18;
+
+    // Storm lightning flash
     col += vec3(0.62, 0.78, 1.0) * uLightning;
 
     gl_FragColor = vec4(col, 1.0);

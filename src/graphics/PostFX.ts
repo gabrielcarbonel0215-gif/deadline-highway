@@ -120,16 +120,16 @@ export class PostFX {
     } else if (quality === 'HIGH') {
       this.enabled = true;
       this.bloomPass.enabled = true;
-      this.bloomPass.strength = 0.24;
-      this.bloomPass.radius = 0.28;
-      this.bloomPass.threshold = 0.94;
-      this.cinematicPass.uniforms.uGrain.value = 0.014;
+      this.bloomPass.strength = 0.16;
+      this.bloomPass.radius = 0.22;
+      this.bloomPass.threshold = 1.08;
+      this.cinematicPass.uniforms.uGrain.value = 0.015;
     } else {
       this.enabled = true;
       this.bloomPass.enabled = true;
-      this.bloomPass.strength = 0.3;
-      this.bloomPass.radius = 0.32;
-      this.bloomPass.threshold = 0.9;
+      this.bloomPass.strength = 0.2;
+      this.bloomPass.radius = 0.26;
+      this.bloomPass.threshold = 1.02;
       this.cinematicPass.uniforms.uGrain.value = 0.02;
     }
     this.resize(window.innerWidth, window.innerHeight);

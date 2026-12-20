@@ -1,6 +1,13 @@
 import * as THREE from 'three';
 import { DESPAWN_Z, SPAWN_Z } from '../core/Constants';
 import type { ObstacleData, ObstacleType } from '../core/Types';
+import {
+  buildCarWheel,
+  buildJerseyBarrierGeo,
+  buildLoftedCarBody,
+  buildRibbedBarrelGeo,
+  type CarStation,
+} from '../graphics/MeshSculptor';
 import type { ProceduralTextureLibrary } from '../graphics/ProceduralTextures';
 import type { ObstacleBlueprint } from '../systems/AIDirector';
 
@@ -9,35 +16,42 @@ interface ObstacleEntry {
   mesh: THREE.Group;
   beaconLight?: THREE.PointLight;
   beaconBulb?: THREE.Mesh;
-  flareRing?: THREE.Mesh;
 }
 
-const SEDAN_COLORS = ['#5c646d', '#734b3c', '#3d515e', '#6f6a5b', '#44464c'];
+const SEDAN_COLORS = ['#606970', '#735042', '#445562', '#6e695c', '#4c4e54'];
 
-function buildSedanGeometry(width: number, length: number): THREE.ExtrudeGeometry {
-  const halfL = length * 0.5 - 0.08;
+const SEDAN_STATIONS: CarStation[] = [
+  { z: -2.2,  halfWidthBottom: 0.78, halfWidthShoulder: 0.86, halfWidthTop: 0.78, yBottom: 0.34, yShoulder: 0.68, yTopEdge: 0.74, crown: 0.03 },
+  { z: -1.96, halfWidthBottom: 0.9,  halfWidthShoulder: 0.98, halfWidthTop: 0.88, yBottom: 0.32, yShoulder: 0.86, yTopEdge: 0.92, crown: 0.04 },
+  { z: -1.0,  halfWidthBottom: 0.92, halfWidthShoulder: 1.0,  halfWidthTop: 0.88, yBottom: 0.32, yShoulder: 0.96, yTopEdge: 1.02, crown: 0.04 },
+  { z: -0.45, halfWidthBottom: 0.92, halfWidthShoulder: 1.0,  halfWidthTop: 0.72, yBottom: 0.32, yShoulder: 0.98, yTopEdge: 1.44, crown: 0.055 },
+  { z: 0.72,  halfWidthBottom: 0.92, halfWidthShoulder: 1.0,  halfWidthTop: 0.72, yBottom: 0.32, yShoulder: 0.98, yTopEdge: 1.42, crown: 0.055 },
+  { z: 1.38,  halfWidthBottom: 0.92, halfWidthShoulder: 1.0,  halfWidthTop: 0.86, yBottom: 0.32, yShoulder: 0.98, yTopEdge: 1.04, crown: 0.035 },
+  { z: 2.1,   halfWidthBottom: 0.86, halfWidthShoulder: 0.94, halfWidthTop: 0.84, yBottom: 0.36, yShoulder: 0.9,  yTopEdge: 0.96, crown: 0.03 },
+  { z: 2.24,  halfWidthBottom: 0.78, halfWidthShoulder: 0.85, halfWidthTop: 0.78, yBottom: 0.4,  yShoulder: 0.82, yTopEdge: 0.88, crown: 0.02 },
+];
+
+function buildVaultedBusGeo(width: number, length: number): THREE.ExtrudeGeometry {
+  const hw = width * 0.5;
   const shape = new THREE.Shape();
-  shape.moveTo(-halfL, 0.36);
-  shape.lineTo(-halfL * 0.96, 0.94);
-  shape.lineTo(-halfL * 0.56, 1.0);
-  shape.lineTo(-halfL * 0.25, 1.44);
-  shape.lineTo(halfL * 0.2, 1.44);
-  shape.lineTo(halfL * 0.52, 0.96);
-  shape.lineTo(halfL * 0.94, 0.86);
-  shape.lineTo(halfL, 0.62);
-  shape.lineTo(halfL * 0.95, 0.34);
+  shape.moveTo(-hw, 0.48);
+  shape.lineTo(hw, 0.48);
+  shape.lineTo(hw, 2.38);
+  shape.quadraticCurveTo(hw, 2.92, hw * 0.55, 2.95);
+  shape.lineTo(-hw * 0.55, 2.95);
+  shape.quadraticCurveTo(-hw, 2.92, -hw, 2.38);
   shape.closePath();
 
-  const innerDepth = Math.max(0.4, width - 0.14);
+  const innerL = length - 0.32;
   const geo = new THREE.ExtrudeGeometry(shape, {
-    depth: innerDepth,
+    depth: innerL,
     bevelEnabled: true,
-    bevelThickness: 0.07,
+    bevelThickness: 0.16,
     bevelSize: 0.05,
-    bevelSegments: 2,
+    bevelSegments: 3,
+    curveSegments: 8,
   });
-  geo.translate(0, 0, -innerDepth * 0.5);
-  geo.rotateY(Math.PI / 2);
+  geo.translate(0, 0, -innerL * 0.5);
   geo.computeVertexNormals();
   return geo;
 }
@@ -47,35 +61,45 @@ export class ObstacleManager {
   private nextId = 1;
   private concreteMat: THREE.MeshStandardMaterial;
   private rustMat: THREE.MeshStandardMaterial;
-  private sharedSedanGeo: THREE.ExtrudeGeometry;
-  private darkGlassMat: THREE.MeshStandardMaterial;
-  private tireMat: THREE.MeshStandardMaterial;
+  private carBodyTex: ProceduralTextureLibrary['carBody'];
+  private darkGlassMat: THREE.MeshPhysicalMaterial;
+  private sharedSedanGeo: THREE.BufferGeometry;
+  private sharedBusGeo: THREE.ExtrudeGeometry;
+  private sharedJerseyGeo: THREE.ExtrudeGeometry;
+  private sharedBarrelGeo: THREE.LatheGeometry;
+  private sharedTrimMat: THREE.MeshStandardMaterial;
 
   constructor(private scene: THREE.Scene, textures: ProceduralTextureLibrary) {
+    this.carBodyTex = textures.carBody;
     this.concreteMat = new THREE.MeshStandardMaterial({
       map: textures.concrete.map,
       normalMap: textures.concrete.normalMap,
       roughnessMap: textures.concrete.roughnessMap,
-      roughness: 0.92,
-      metalness: 0.05,
+      roughness: 0.94,
+      metalness: 0.03,
     });
     this.rustMat = new THREE.MeshStandardMaterial({
-      map: textures.rustedMetal.map,
+      color: 0x5c5850,
       normalMap: textures.rustedMetal.normalMap,
       roughnessMap: textures.rustedMetal.roughnessMap,
-      roughness: 0.78,
-      metalness: 0.62,
+      roughness: 0.84,
+      metalness: 0.48,
     });
-    this.darkGlassMat = new THREE.MeshStandardMaterial({
-      color: 0x0b1017,
-      roughness: 0.12,
-      metalness: 0.5,
+    this.darkGlassMat = new THREE.MeshPhysicalMaterial({
+      color: 0x0b1118,
+      roughness: 0.1,
+      metalness: 0.25,
+      clearcoat: 0.9,
     });
-    this.tireMat = new THREE.MeshStandardMaterial({
-      color: 0x151517,
-      roughness: 0.92,
+    this.sharedTrimMat = new THREE.MeshStandardMaterial({
+      color: 0x1f2329,
+      roughness: 0.62,
+      metalness: 0.65,
     });
-    this.sharedSedanGeo = buildSedanGeometry(2.1, 4.5);
+    this.sharedSedanGeo = buildLoftedCarBody(SEDAN_STATIONS);
+    this.sharedBusGeo = buildVaultedBusGeo(2.5, 9.8);
+    this.sharedJerseyGeo = buildJerseyBarrierGeo(2.7, 1.12, 0.72);
+    this.sharedBarrelGeo = buildRibbedBarrelGeo(0.38, 1.1);
   }
 
   getActiveData(): ObstacleData[] {
@@ -115,125 +139,157 @@ export class ObstacleManager {
     mesh: THREE.Group;
     beaconLight?: THREE.PointLight;
     beaconBulb?: THREE.Mesh;
-    flareRing?: THREE.Mesh;
   } {
     const g = new THREE.Group();
 
     if (data.type === 'barricade') {
-      const block = new THREE.Mesh(
-        new THREE.BoxGeometry(data.width, data.height, data.length),
-        this.concreteMat
-      );
-      block.position.y = data.height * 0.5;
+      const block = new THREE.Mesh(this.sharedJerseyGeo, this.concreteMat);
       block.castShadow = true;
       block.receiveShadow = true;
       g.add(block);
 
+      // Subtle weathered amber construction blinker (small housing + lens)
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.24, 8), this.sharedTrimMat);
+      post.position.set(0, 1.2, 0);
+      g.add(post);
       const beaconBulb = new THREE.Mesh(
-        new THREE.SphereGeometry(0.15, 8, 6),
-        new THREE.MeshBasicMaterial({ color: 0xffaa22 })
+        new THREE.SphereGeometry(0.075, 10, 8),
+        new THREE.MeshBasicMaterial({ color: 0xcc8822 })
       );
-      beaconBulb.position.set(0, data.height + 0.2, 0);
+      beaconBulb.position.set(0, 1.32, 0);
       g.add(beaconBulb);
       return { mesh: g, beaconBulb };
     }
 
     if (data.type === 'barrel') {
-      const body = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.42, 0.42, data.height, 14),
-        new THREE.MeshStandardMaterial({ color: 0xc22b2b, roughness: 0.45, metalness: 0.55 })
+      const drum = new THREE.Mesh(
+        this.sharedBarrelGeo,
+        new THREE.MeshStandardMaterial({
+          color: 0x9c2824,
+          map: this.carBodyTex.map,
+          roughness: 0.56,
+          metalness: 0.45,
+        })
       );
-      body.position.y = data.height * 0.5;
-      body.castShadow = true;
-      g.add(body);
+      drum.castShadow = true;
+      drum.receiveShadow = true;
+      g.add(drum);
+
       const band = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.44, 0.44, 0.18, 14),
-        new THREE.MeshBasicMaterial({ color: 0xffd43b })
+        new THREE.CylinderGeometry(0.405, 0.405, 0.16, 20, 1, true),
+        new THREE.MeshStandardMaterial({ color: 0xd4a428, roughness: 0.65, side: THREE.DoubleSide })
       );
-      band.position.y = data.height * 0.55;
+      band.position.y = 0.5;
       g.add(band);
       return { mesh: g };
     }
 
     if (data.type === 'supply') {
+      // Military airdrop steel supply crate + folded olive parachute pack + subtle strobe
       const crate = new THREE.Mesh(
-        new THREE.BoxGeometry(data.width, data.height, data.length),
-        new THREE.MeshStandardMaterial({ color: 0x1f6e52, roughness: 0.4, metalness: 0.35 })
+        new THREE.BoxGeometry(data.width, data.height * 0.78, data.length),
+        new THREE.MeshStandardMaterial({
+          color: 0x2f5443,
+          map: this.carBodyTex.map,
+          roughness: 0.62,
+          metalness: 0.35,
+        })
       );
-      crate.position.y = data.height * 0.5 + 0.15;
+      crate.position.y = data.height * 0.39;
       crate.castShadow = true;
+      crate.receiveShadow = true;
       g.add(crate);
 
-      const glowMat = new THREE.MeshBasicMaterial({ color: 0x34d399 });
-      const top = new THREE.Mesh(new THREE.BoxGeometry(data.width * 0.72, 0.12, data.length * 0.24), glowMat);
-      top.position.y = data.height + 0.16;
-      g.add(top);
-
-      const flareRing = new THREE.Mesh(
-        new THREE.RingGeometry(0.95, 1.25, 22),
-        new THREE.MeshBasicMaterial({ color: 0x34d399, side: THREE.DoubleSide, transparent: true, opacity: 0.78 })
+      // Straps & corner reinforcements
+      const strapMat = new THREE.MeshStandardMaterial({ color: 0x1e2124, roughness: 0.85 });
+      for (const sx of [-0.42, 0.42]) {
+        const strap = new THREE.Mesh(new THREE.BoxGeometry(0.08, data.height * 0.82, data.length + 0.04), strapMat);
+        strap.position.set(sx, data.height * 0.41, 0);
+        g.add(strap);
+      }
+      // Folded canvas parachute mound on top
+      const chute = new THREE.Mesh(
+        new THREE.SphereGeometry(0.55, 12, 8),
+        new THREE.MeshStandardMaterial({ color: 0xb7a98a, roughness: 0.96 })
       );
-      flareRing.rotation.x = -Math.PI / 2;
-      flareRing.position.y = 0.08;
-      g.add(flareRing);
+      chute.scale.set(1.1, 0.4, 0.95);
+      chute.position.set(0.05, data.height * 0.82, 0);
+      g.add(chute);
 
-      const beaconLight = new THREE.PointLight(0x34d399, 6, 12);
-      beaconLight.position.y = 1.8;
+      // Subtle discrete green locator flare (no loud neon ring)
+      const beaconBulb = new THREE.Mesh(
+        new THREE.SphereGeometry(0.09, 10, 8),
+        new THREE.MeshBasicMaterial({ color: 0x34d399 })
+      );
+      beaconBulb.position.set(0, data.height + 0.2, 0);
+      g.add(beaconBulb);
+
+      const beaconLight = new THREE.PointLight(0x34d399, 2.6, 8);
+      beaconLight.position.y = 1.4;
       g.add(beaconLight);
-      return { mesh: g, beaconLight, flareRing };
+      return { mesh: g, beaconLight, beaconBulb };
     }
 
     if (data.type === 'bus') {
-      const body = new THREE.Mesh(
-        new THREE.BoxGeometry(data.width, 2.35, data.length),
-        this.rustMat
-      );
-      body.position.y = 1.55;
+      const body = new THREE.Mesh(this.sharedBusGeo, this.rustMat);
       body.castShadow = true;
       body.receiveShadow = true;
       g.add(body);
 
-      const win = new THREE.Mesh(new THREE.BoxGeometry(data.width + 0.04, 0.7, data.length * 0.88), this.darkGlassMat);
-      win.position.y = 2.04;
-      g.add(win);
-
-      const frontGlass = new THREE.Mesh(new THREE.BoxGeometry(data.width * 0.88, 0.88, 0.1), this.darkGlassMat);
-      frontGlass.position.set(0, 1.98, -data.length * 0.5 - 0.01);
-      g.add(frontGlass);
-
+      // Yellow transit stripe along sides
       const stripe = new THREE.Mesh(
-        new THREE.BoxGeometry(data.width + 0.05, 0.22, data.length * 0.96),
-        new THREE.MeshStandardMaterial({ color: 0x9e7a28, roughness: 0.8 })
+        new THREE.BoxGeometry(data.width + 0.08, 0.22, 9.2),
+        new THREE.MeshStandardMaterial({ color: 0x9b7a2c, roughness: 0.86 })
       );
-      stripe.position.y = 1.32;
+      stripe.position.y = 1.38;
       g.add(stripe);
 
-      const rearLightMat = new THREE.MeshBasicMaterial({ color: 0xaa2020 });
-      for (const sx of [-0.95, 0.95]) {
-        const tl = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.16, 0.06), rearLightMat);
-        tl.position.set(sx, 0.96, data.length * 0.5 + 0.01);
-        g.add(tl);
+      // Individual recessed side window panes with mullions
+      for (const sx of [-1, 1]) {
+        for (let wz = -3.4; wz <= 3.4; wz += 1.35) {
+          const pane = new THREE.Mesh(new THREE.PlaneGeometry(1.06, 0.66), this.darkGlassMat);
+          pane.position.set(sx * (data.width * 0.5 + 0.055), 2.04, wz);
+          pane.rotation.y = sx * Math.PI * 0.5;
+          g.add(pane);
+        }
       }
 
+      // Split front windshield & rear window
+      const frontWin = new THREE.Mesh(new THREE.PlaneGeometry(2.15, 0.92), this.darkGlassMat);
+      frontWin.position.set(0, 2.0, -4.96);
+      frontWin.rotation.y = Math.PI;
+      g.add(frontWin);
+
+      // Realistic steel wheels (no brake calipers needed on parked bus)
       for (const sx of [-1, 1]) {
-        for (const wz of [-3.2, 2.8]) {
-          const w = new THREE.Mesh(new THREE.CylinderGeometry(0.52, 0.52, 0.34, 14), this.tireMat);
-          w.rotation.z = Math.PI / 2;
-          w.position.set(sx * (data.width * 0.5), 0.52, wz);
-          g.add(w);
+        for (const wz of [-3.1, 2.75]) {
+          const wh = buildCarWheel(0.52, 0.34, 0x5c6169, false);
+          wh.position.set(sx * (data.width * 0.48), 0.52, wz);
+          g.add(wh);
         }
+      }
+
+      // Subtle rusty bumpers
+      for (const bz of [-4.98, 4.98]) {
+        const bumper = new THREE.Mesh(new THREE.BoxGeometry(data.width + 0.04, 0.26, 0.16), this.sharedTrimMat);
+        bumper.position.set(0, 0.56, bz);
+        g.add(bumper);
       }
       return { mesh: g };
     }
 
-    // Sculpted Sedan / Police / Burning Car using shared beveled ExtrudeGeometry
+    // Lofted realistic Sedan / Police / Burning Car
     const bodyColor =
-      data.type === 'burning_car' ? '#241c1a' : data.type === 'police' ? '#1c222a' : data.color;
+      data.type === 'burning_car' ? '#2c2320' : data.type === 'police' ? '#1f252c' : data.color;
     const carMat = new THREE.MeshPhysicalMaterial({
       color: new THREE.Color(bodyColor),
-      roughness: data.type === 'burning_car' ? 0.92 : 0.44,
-      metalness: data.type === 'burning_car' ? 0.22 : 0.6,
-      clearcoat: data.type === 'burning_car' ? 0.0 : 0.65,
+      map: this.carBodyTex.map,
+      normalMap: this.carBodyTex.normalMap,
+      normalScale: new THREE.Vector2(0.35, 0.35),
+      roughnessMap: this.carBodyTex.roughnessMap,
+      roughness: data.type === 'burning_car' ? 0.92 : 0.52,
+      metalness: data.type === 'burning_car' ? 0.2 : 0.52,
+      clearcoat: data.type === 'burning_car' ? 0.0 : 0.45,
     });
 
     const hull = new THREE.Mesh(this.sharedSedanGeo, carMat);
@@ -241,73 +297,96 @@ export class ObstacleManager {
     hull.receiveShadow = true;
     g.add(hull);
 
-    // Recessed dark glass band across cabin
-    const winBand = new THREE.Mesh(new THREE.BoxGeometry(data.width * 0.96, 0.34, 1.85), this.darkGlassMat);
-    winBand.position.set(0, 1.24, 0.05);
-    g.add(winBand);
+    // Flush dark windshield, rear glass, and side glass strips matching tumblehome
+    const ws = new THREE.Mesh(new THREE.PlaneGeometry(1.48, 0.72), this.darkGlassMat);
+    ws.position.set(0, 1.24, -0.74);
+    ws.rotation.x = -0.82;
+    g.add(ws);
 
-    // Rear dim taillight strip so parked wrecks read crisply at night/storm
-    const tlMat = new THREE.MeshBasicMaterial({ color: data.type === 'burning_car' ? 0x661a08 : 0xcc2929 });
-    for (const sx of [-0.68, 0.68]) {
-      const tl = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.11, 0.06), tlMat);
-      tl.position.set(sx, 0.72, 2.24);
+    const rw = new THREE.Mesh(new THREE.PlaneGeometry(1.44, 0.72), this.darkGlassMat);
+    rw.position.set(0, 1.22, 1.05);
+    rw.rotation.x = 0.88;
+    g.add(rw);
+
+    for (const sx of [-1, 1]) {
+      const sw = new THREE.Mesh(new THREE.PlaneGeometry(1.32, 0.34), this.darkGlassMat);
+      sw.position.set(sx * 0.87, 1.18, 0.14);
+      sw.rotation.order = 'YXZ';
+      sw.rotation.y = sx * Math.PI * 0.5;
+      sw.rotation.x = sx * 0.36;
+      g.add(sw);
+    }
+
+    // Dim weathered rear taillights
+    const tlMat = new THREE.MeshStandardMaterial({
+      color: data.type === 'burning_car' ? 0x3b1b12 : 0x7a1c1c,
+      roughness: 0.4,
+    });
+    for (const sx of [-0.66, 0.66]) {
+      const tl = new THREE.Mesh(new THREE.PlaneGeometry(0.38, 0.1), tlMat);
+      tl.position.set(sx, 0.74, 2.27);
       g.add(tl);
     }
 
     for (const sx of [-1, 1]) {
-      for (const wz of [-1.42, 1.42]) {
-        const w = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.36, 0.28, 12), this.tireMat);
-        w.rotation.z = Math.PI / 2;
-        w.position.set(sx * (data.width * 0.49), 0.36, wz);
+      for (const wz of [-1.4, 1.38]) {
+        const w = buildCarWheel(0.36, 0.27, 0x626870, false);
+        w.position.set(sx * 0.96, 0.36, wz);
         g.add(w);
       }
     }
 
     if (data.type === 'police') {
-      // White tactical roof cap + lightbar
-      const roof = new THREE.Mesh(
-        new THREE.BoxGeometry(data.width * 0.78, 0.08, 1.45),
-        new THREE.MeshStandardMaterial({ color: 0xe2e6eb, roughness: 0.35 })
+      const roofCap = new THREE.Mesh(
+        new THREE.PlaneGeometry(1.42, 1.16),
+        new THREE.MeshStandardMaterial({ color: 0xd9dde2, roughness: 0.48 })
       );
-      roof.position.set(0, 1.49, 0.05);
-      g.add(roof);
+      roofCap.rotation.x = -Math.PI / 2;
+      roofCap.position.set(0, 1.495, 0.14);
+      g.add(roofCap);
 
+      // Low-profile aerodynamic lightbar
+      const barBase = new THREE.Mesh(new THREE.BoxGeometry(1.18, 0.05, 0.24), this.sharedTrimMat);
+      barBase.position.set(0, 1.52, 0.14);
+      g.add(barBase);
       const redBar = new THREE.Mesh(
-        new THREE.BoxGeometry(0.52, 0.12, 0.2),
-        new THREE.MeshBasicMaterial({ color: 0xff2233 })
+        new THREE.BoxGeometry(0.46, 0.08, 0.18),
+        new THREE.MeshBasicMaterial({ color: 0xcc2233 })
       );
-      redBar.position.set(-0.3, 1.59, 0.1);
+      redBar.position.set(-0.3, 1.57, 0.14);
       g.add(redBar);
       const blueBar = new THREE.Mesh(
-        new THREE.BoxGeometry(0.52, 0.12, 0.2),
-        new THREE.MeshBasicMaterial({ color: 0x3b82f6 })
+        new THREE.BoxGeometry(0.46, 0.08, 0.18),
+        new THREE.MeshBasicMaterial({ color: 0x2f6ed9 })
       );
-      blueBar.position.set(0.3, 1.59, 0.1);
+      blueBar.position.set(0.3, 1.57, 0.14);
       g.add(blueBar);
       return { mesh: g, beaconBulb: redBar };
     }
 
     if (data.type === 'burning_car') {
       const fireMesh = new THREE.Mesh(
-        new THREE.ConeGeometry(0.8, 1.75, 10),
+        new THREE.ConeGeometry(0.68, 1.5, 10),
         new THREE.MeshBasicMaterial({
           color: 0xff6a1a,
           transparent: true,
-          opacity: 0.88,
+          opacity: 0.8,
           blending: THREE.AdditiveBlending,
           depthWrite: false,
         })
       );
-      fireMesh.position.set(0, 1.72, -0.5);
+      fireMesh.position.set(0, 1.55, -0.8);
       g.add(fireMesh);
 
-      const pl = new THREE.PointLight(0xff6a1a, 14, 18, 1.5);
-      pl.position.set(0, 2.4, -0.5);
+      const pl = new THREE.PointLight(0xff6a1a, 7.5, 14, 1.6);
+      pl.position.set(0, 2.1, -0.8);
       g.add(pl);
       return { mesh: g, beaconLight: pl, beaconBulb: fireMesh };
     }
 
+    // Natural abandoned yaw & subtle flat-tire lean
     g.rotation.y = ((data.id % 5) - 2) * 0.045;
+    g.rotation.z = ((data.id % 3) - 1) * 0.018;
     return { mesh: g };
   }
 
@@ -322,25 +401,25 @@ export class ObstacleManager {
       entry.data.z += speed * dt;
       entry.mesh.position.z = entry.data.z;
 
-      if (entry.data.type === 'supply' && entry.flareRing) {
-        entry.mesh.children[0].rotation.y = time * 1.4;
-        const pulse = 1 + Math.sin(time * 5) * 0.18;
-        entry.flareRing.scale.setScalar(pulse);
+      if (entry.data.type === 'supply' && entry.beaconBulb) {
+        const pulse = Math.sin(time * 5) > 0.35;
+        (entry.beaconBulb.material as THREE.MeshBasicMaterial).color.setHex(pulse ? 0x34d399 : 0x164e3f);
+        if (entry.beaconLight) entry.beaconLight.intensity = pulse ? 3.2 : 0.8;
       } else if (entry.data.type === 'barricade' && entry.beaconBulb) {
-        const on = Math.sin(time * 7 + entry.data.id) > 0;
-        (entry.beaconBulb.material as THREE.MeshBasicMaterial).color.setHex(on ? 0xffbb22 : 0x3b2204);
+        const on = Math.sin(time * 5.5 + entry.data.id) > 0.1;
+        (entry.beaconBulb.material as THREE.MeshBasicMaterial).color.setHex(on ? 0xe59a28 : 0x382408);
       } else if (entry.data.type === 'police' && entry.beaconBulb) {
-        const on = Math.sin(time * 12 + entry.data.id) > 0;
-        (entry.beaconBulb.material as THREE.MeshBasicMaterial).color.setHex(on ? 0xff2233 : 0x22080a);
+        const on = Math.sin(time * 10 + entry.data.id) > 0;
+        (entry.beaconBulb.material as THREE.MeshBasicMaterial).color.setHex(on ? 0xdc2626 : 0x2a0a0d);
       } else if (entry.data.type === 'burning_car') {
         if (entry.beaconLight) {
-          entry.beaconLight.intensity = 10 + Math.sin(time * 19 + entry.data.id) * 4;
+          entry.beaconLight.intensity = 6.5 + Math.sin(time * 19 + entry.data.id) * 2.5;
         }
         if (entry.beaconBulb) {
-          entry.beaconBulb.scale.y = 0.85 + Math.sin(time * 16 + entry.data.id) * 0.25;
+          entry.beaconBulb.scale.y = 0.82 + Math.sin(time * 16 + entry.data.id) * 0.22;
         }
         if (emitFireSmoke && Math.random() < dt * 8 && entry.data.z > -95 && entry.data.z < 12) {
-          emitFireSmoke(entry.data.x, 1.8, entry.data.z - 0.5);
+          emitFireSmoke(entry.data.x, 1.7, entry.data.z - 0.8);
         }
       }
 
@@ -354,7 +433,13 @@ export class ObstacleManager {
     const e = this.entries[idx];
     this.scene.remove(e.mesh);
     e.mesh.traverse((obj) => {
-      if (obj instanceof THREE.Mesh && obj.geometry !== this.sharedSedanGeo) {
+      if (
+        obj instanceof THREE.Mesh &&
+        obj.geometry !== this.sharedSedanGeo &&
+        obj.geometry !== this.sharedBusGeo &&
+        obj.geometry !== this.sharedJerseyGeo &&
+        obj.geometry !== this.sharedBarrelGeo
+      ) {
         obj.geometry.dispose();
       }
     });
@@ -374,9 +459,12 @@ export class ObstacleManager {
   dispose(): void {
     this.clear();
     this.sharedSedanGeo.dispose();
+    this.sharedBusGeo.dispose();
+    this.sharedJerseyGeo.dispose();
+    this.sharedBarrelGeo.dispose();
     this.concreteMat.dispose();
     this.rustMat.dispose();
     this.darkGlassMat.dispose();
-    this.tireMat.dispose();
+    this.sharedTrimMat.dispose();
   }
 }
