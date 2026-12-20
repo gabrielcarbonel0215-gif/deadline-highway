@@ -565,6 +565,19 @@ export class ObstacleManager {
       frontWin.rotation.y = Math.PI;
       g.add(frontWin);
 
+      // Rear window + twin red taillights so bus looks finished from chase camera
+      const rearWin = new THREE.Mesh(this.sharedBusFrontWinGeo, this.darkGlassMat);
+      rearWin.position.set(0, 2.05, 4.96);
+      rearWin.scale.set(0.84, 0.72, 1);
+      g.add(rearWin);
+      const busTlMat = new THREE.MeshBasicMaterial({ color: 0xcc2233 });
+      for (const tx of [-0.92, 0.92]) {
+        const tl = new THREE.Mesh(this.sharedTlGeo, busTlMat);
+        tl.position.set(tx, 0.98, 4.97);
+        tl.scale.set(1.25, 1.3, 1);
+        g.add(tl);
+      }
+
       for (const sx of [-1, 1]) {
         for (const wz of [-3.1, 2.75]) {
           const wh = this.createFastWheel(true);

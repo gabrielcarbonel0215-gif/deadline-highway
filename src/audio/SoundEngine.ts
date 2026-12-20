@@ -6,6 +6,7 @@ export class SoundEngine {
   private sfxGain: GainNode | null = null;
   private engineOsc: OscillatorNode | null = null;
   private engineSubOsc: OscillatorNode | null = null;
+  private engineFilter: BiquadFilterNode | null = null;
   private engineGain: GainNode | null = null;
   private rainGain: GainNode | null = null;
   private noiseBuffer: AudioBuffer | null = null;
@@ -42,12 +43,14 @@ export class SoundEngine {
         data[i] = Math.random() * 2 - 1;
       }
 
-      // Continuous V8-style engine hum
+      // Continuous V8-style engine hum with dynamic filter
       this.engineGain = this.ctx.createGain();
       this.engineGain.gain.value = 0;
       const engineFilter = this.ctx.createBiquadFilter();
       engineFilter.type = 'lowpass';
       engineFilter.frequency.value = 340;
+      engineFilter.Q.value = 1.6;
+      this.engineFilter = engineFilter;
       this.engineOsc = this.ctx.createOscillator();
       this.engineOsc.type = 'sawtooth';
       this.engineOsc.frequency.value = 54;
@@ -98,10 +101,17 @@ export class SoundEngine {
   updateAmbient(speedRatio: number, nitro: boolean, rainIntensity: number, active: boolean): void {
     if (!this.ctx || !this.engineGain || !this.engineOsc || !this.engineSubOsc || !this.rainGain) return;
     const now = this.ctx.currentTime;
-    const baseFreq = 46 + speedRatio * 48 + (nitro ? 34 : 0);
-    this.engineOsc.frequency.setTargetAtTime(baseFreq, now, 0.08);
-    this.engineSubOsc.frequency.setTargetAtTime(baseFreq * 0.5, now, 0.08);
-    this.engineGain.gain.setTargetAtTime(active ? (nitro ? 0.16 : 0.095) : 0.025, now, 0.12);
+    const s = Math.max(0, Math.min(1.5, speedRatio));
+    // Simulated 4-speed automatic gear curve so acceleration & braking clearly drop/climb RPM
+    const gearCycle = (s * 2.8) % 1;
+    const baseFreq = 44 + s * 62 + gearCycle * 22 + (nitro ? 38 : 0);
+    this.engineOsc.frequency.setTargetAtTime(baseFreq, now, 0.05);
+    this.engineSubOsc.frequency.setTargetAtTime(baseFreq * 0.5, now, 0.05);
+    if (this.engineFilter) {
+      const cutoff = 260 + s * 460 + gearCycle * 180 + (nitro ? 380 : 0);
+      this.engineFilter.frequency.setTargetAtTime(cutoff, now, 0.06);
+    }
+    this.engineGain.gain.setTargetAtTime(active ? (nitro ? 0.17 : 0.09 + Math.min(0.05, s * 0.04)) : 0.025, now, 0.1);
     this.rainGain.gain.setTargetAtTime(active ? rainIntensity * 0.11 : rainIntensity * 0.04, now, 0.3);
   }
 

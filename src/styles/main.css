@@ -1139,7 +1139,7 @@ input[type="range"] {
 
 .launch-banner {
   position: absolute;
-  top: 22%;
+  top: 12%;
   left: 50%;
   transform: translateX(-50%) scale(0.94);
   font-family: var(--font-display);
@@ -1167,4 +1167,13 @@ input[type="range"] {
 .touch-controls.intro-dim {
   opacity: 0;
   pointer-events: none;
+}
+
+.hud:has(.cinematic-bar.bottom.active) .hud-bottom {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.hud-bottom {
+  transition: opacity 0.28s ease;
 }
