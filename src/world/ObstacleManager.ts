@@ -1,7 +1,6 @@
 import * as THREE from 'three';
 import { DESPAWN_Z, SPAWN_Z } from '../core/Constants';
 import type { ObstacleData, ObstacleType } from '../core/Types';
-import { getCachedObstacleGLB } from '../graphics/AssetLoader';
 import {
   buildJerseyBarrierGeo,
   buildLoftedCarBody,
@@ -582,20 +581,10 @@ export class ObstacleManager {
       return { mesh: g };
     }
 
-    // Lofted realistic Sedan / Police / Burning Car (prefers external civilian_cars.glb when loaded)
+    // Lofted realistic Sedan / Police / Burning Car (properly grounded to hitbox & asphalt)
     const carShadow = new THREE.Mesh(this.sharedCarShadowGeo, this.sharedShadowMat);
     carShadow.position.y = 0.02;
     g.add(carShadow);
-
-    if (data.type === 'sedan') {
-      const glbCar = getCachedObstacleGLB('civilian_cars');
-      if (glbCar) {
-        const clone = glbCar.scene.clone(true);
-        clone.name = 'external_sedan_glb';
-        g.add(clone);
-        return { mesh: g };
-      }
-    }
 
     const matKey = data.type === 'burning_car' ? 'burning_car' : data.type === 'police' ? 'police' : data.color;
     const carMat = this.sharedSedanMats.get(matKey) ?? this.sharedSedanMats.get(SEDAN_COLORS[0])!;
