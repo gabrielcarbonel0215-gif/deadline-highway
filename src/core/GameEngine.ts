@@ -1191,14 +1191,13 @@ export class GameEngine {
       return;
     }
 
-    // Independent spring-damped chase camera with trailing lateral lag & level horizon
-    // No counter-yaw swing so the car's front-nose turn reads unmistakably against the straight highway
-    const targetCamX = this.player.x * 0.8;
-    const camAx = (targetCamX - this.camX) * 14.0 - this.camVx * 6.2;
+    // Independent spring-damped chase camera tracking the car's lane so the road visibly shifts
+    const targetCamX = this.player.x * 0.94;
+    const camAx = (targetCamX - this.camX) * 16.5 - this.camVx * 6.8;
     this.camVx += camAx * dt;
     this.camX += this.camVx * dt;
 
-    this.camLookX += (this.player.x * 0.56 - this.camLookX) * Math.min(1, dt * 4.2);
+    this.camLookX += (this.player.x * 0.78 - this.camLookX) * Math.min(1, dt * 5.2);
 
     const targetCamY = 3.55 + (this.player.nitroActive ? -0.24 : 0) + this.player.suspY * 0.25;
     const targetCamZ = 8.4 + (this.player.nitroActive ? 1.25 : 0);
@@ -1208,8 +1207,8 @@ export class GameEngine {
     this.camera.position.set(this.camX + sx, this.camY + sy, this.camZ);
     this.camLookTarget.set(this.camLookX, 1.25, -14);
     this.camera.lookAt(this.camLookTarget);
-    // Nearly level horizon so the car's own suspension roll reads crisply against the asphalt!
-    this.camera.rotation.z = -this.camVx * 0.0032 - this.player.stability * 0.03;
+    // Subtle cornering bank + rollover lean
+    this.camera.rotation.z = -this.camVx * 0.0052 - this.player.stability * 0.036;
 
     const targetFov = this.player.nitroActive ? 70 : 58 + Math.min(6, Math.max(0, this.player.speed - 32) * 0.3);
     this.camera.fov += (targetFov - this.camera.fov) * Math.min(1, dt * 6);

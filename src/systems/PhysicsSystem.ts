@@ -152,18 +152,18 @@ export function stepPlayerPhysics(
   // Bicycle-model steering: agile front turn-in, rear & lateral velocity follow with crisp grip
   const wetness = input.roadWetness ?? 0;
   const zombieNetPull = (weights.rightWeight - weights.leftWeight) * (1.28 / stats.stability);
-  const maxHeading = 0.38 * clamp(stats.handling, 0.88, 1.32);
+  const maxHeading = 0.3 * clamp(stats.handling, 0.88, 1.24);
   // Right-hand rule (+Y up): steering RIGHT (steer > 0) turns -Z nose RIGHT -> heading < 0
   const targetHeading = -input.steer * maxHeading;
-  const headingRate = Math.abs(input.steer) > 0.05 ? 18.5 : 14.5;
+  const headingRate = Math.abs(input.steer) > 0.05 ? 11.5 : 9.2;
   player.heading += (targetHeading - player.heading) * clamp(headingRate * dt, 0, 1);
 
   const headingLatSpeed =
     -Math.sin(player.heading) *
-    Math.max(38, player.speed * 0.96) *
+    Math.max(28, player.speed * 0.78) *
     (0.88 + 0.12 * stats.handling);
-  const targetVx = headingLatSpeed + zombieNetPull * 0.65;
-  const grip = (player.nitroActive ? 9.5 : 10.5) * (1 - wetness * 0.18) * (0.76 + 0.24 * stats.handling);
+  const targetVx = headingLatSpeed + zombieNetPull * 0.68;
+  const grip = (player.nitroActive ? 6.8 : 7.8) * (1 - wetness * 0.22) * (0.78 + 0.22 * stats.handling);
   player.vx += (targetVx - player.vx) * clamp(grip * dt, 0, 1);
 
   player.x += player.vx * dt;

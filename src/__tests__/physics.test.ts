@@ -348,12 +348,12 @@ describe('PhysicsSystem', () => {
     expect(Math.abs(player.stability)).toBeLessThan(0.001);
   });
 
-  it('achieves agile lane-change agility (crosses 3.5m lane in < 0.38s)', () => {
+  it('achieves weighty muscle-car lane-change agility (crosses 3.5m lane in < 0.72s)', () => {
     const player = makePlayer();
     player.speed = Math.round(stats.maxSpeed * 0.94);
     let maxRoll = 0;
     let timeToCross = Infinity;
-    for (let i = 1; i <= 40; i++) {
+    for (let i = 1; i <= 60; i++) {
       stepPlayerPhysics(
         player,
         [],
@@ -366,7 +366,7 @@ describe('PhysicsSystem', () => {
         break;
       }
     }
-    expect(timeToCross).toBeLessThan(0.38);
+    expect(timeToCross).toBeLessThan(0.72);
     expect(maxRoll).toBeLessThan(0.12);
   });
 

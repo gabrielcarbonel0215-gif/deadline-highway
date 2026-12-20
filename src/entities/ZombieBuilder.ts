@@ -67,14 +67,14 @@ let sharedVisorMat: THREE.MeshPhysicalMaterial | null = null;
 
 function ensureSharedMats(textures: ProceduralTextureLibrary): void {
   if (!sharedShadowGeo) {
-    sharedShadowGeo = new THREE.PlaneGeometry(0.92, 0.92);
+    sharedShadowGeo = new THREE.PlaneGeometry(1.15, 1.15);
     sharedShadowGeo.rotateX(-Math.PI / 2);
   }
   if (!sharedShadowMat) {
     sharedShadowMat = new THREE.MeshBasicMaterial({
       map: textures.contactShadow,
       transparent: true,
-      opacity: 0.72,
+      opacity: 0.9,
       depthWrite: false,
     });
   }
@@ -419,13 +419,13 @@ export function animateZombieRig(
     rig.shadowDisc.visible = false;
   }
 
-  // Hit flash / EMP stun tint
+  // Hit flash / stun tint matched to warm desert palette (no flat neon cyan!)
   if (data.hitFlash > 0) {
     rig.skinMat.emissive.setHex(0xb82b18);
-    rig.skinMat.emissiveIntensity = data.hitFlash * 1.1;
+    rig.skinMat.emissiveIntensity = data.hitFlash * 0.95;
   } else if (data.stunTimer > 0) {
-    rig.skinMat.emissive.setHex(0x38bdf8);
-    rig.skinMat.emissiveIntensity = 0.55;
+    rig.skinMat.emissive.setHex(0xd97706);
+    rig.skinMat.emissiveIntensity = 0.26;
   } else {
     rig.skinMat.emissive.setHex(0x000000);
     rig.skinMat.emissiveIntensity = 0;
@@ -485,34 +485,40 @@ export function animateZombieRig(
     rig.rightHip.rotation.x = 0.3;
     rig.rightKnee.rotation.x = 0.65;
   } else if (data.state === 'CLINGING') {
-    // Parented directly to vehicleRig.bodyGroup: rotates/rolls perfectly with the car!
-    const pound = Math.sin(phase * 1.45);
+    // Parented directly to vehicleRig.bodyGroup: wind-swept, hunched grip against frame
+    const pound = Math.sin(phase * 1.5);
+    const windWhip = Math.sin(phase * 2.4) * 0.1;
     const faceY = data.side === 'left' ? Math.PI * 0.5 : data.side === 'right' ? -Math.PI * 0.5 : Math.PI;
-    rig.root.rotation.set(0, faceY, 0);
-    rig.pelvis.position.y = 0.56 + Math.abs(pound) * 0.04;
-    rig.torso.rotation.set(0.26, pound * 0.14, pound * 0.08);
-    rig.head.rotation.set(-0.08 + pound * 0.12, 0, pound * 0.09);
-    rig.jaw.rotation.x = 0.35 + Math.abs(pound) * 0.26;
+    const windLean = data.side === 'left' ? 0.24 : data.side === 'right' ? -0.24 : 0;
+    rig.root.rotation.set(0, faceY, windLean * 0.45);
+    rig.pelvis.position.y = 0.5 + Math.abs(pound) * 0.04;
+    rig.torso.rotation.set(0.46, pound * 0.16, windLean + windWhip);
+    rig.head.rotation.set(-0.18 + pound * 0.14, 0, pound * 0.1);
+    rig.jaw.rotation.x = 0.35 + Math.abs(pound) * 0.28;
 
     // Hands grabbing window frame / hood edge with bent elbows
-    rig.leftShoulder.rotation.set(-1.6 + pound * 0.4, 0, -0.28);
-    rig.leftElbow.rotation.x = -0.95;
-    rig.rightShoulder.rotation.set(-1.6 - pound * 0.4, 0, 0.28);
-    rig.rightElbow.rotation.x = -0.95;
+    rig.leftShoulder.rotation.set(-1.75 + pound * 0.32, 0, -0.32);
+    rig.leftElbow.rotation.x = -1.05;
+    rig.rightShoulder.rotation.set(-1.75 - pound * 0.32, 0, 0.32);
+    rig.rightElbow.rotation.x = -1.05;
 
-    // Legs braced/dangling against door panel
-    rig.leftHip.rotation.x = 0.32 + pound * 0.18;
-    rig.leftKnee.rotation.x = 0.85;
-    rig.rightHip.rotation.x = 0.22 - pound * 0.18;
-    rig.rightKnee.rotation.x = 0.95;
+    // Legs trailing back from highway wind
+    rig.leftHip.rotation.x = 0.62 + pound * 0.2;
+    rig.leftKnee.rotation.x = 0.92;
+    rig.rightHip.rotation.x = 0.48 - pound * 0.2;
+    rig.rightKnee.rotation.x = 1.05;
   } else if (data.state === 'RAGDOLL_LAUNCHED') {
-    rig.root.rotation.x += 0.22;
-    rig.root.rotation.z += 0.17;
-    rig.leftShoulder.rotation.x = -2.2;
-    rig.rightShoulder.rotation.x = -1.6;
-    rig.leftHip.rotation.x = 0.6;
+    // Dynamic multi-axis tumble with flailing limbs (no frozen plastic statue!)
+    const flail = Math.sin(phase * 2.2);
+    rig.root.rotation.x += 0.28;
+    rig.root.rotation.z += 0.21;
+    rig.root.rotation.y += 0.14;
+    rig.torso.rotation.set(flail * 0.35, 0, flail * 0.22);
+    rig.leftShoulder.rotation.set(-2.2 + flail * 0.8, 0, -0.4);
+    rig.rightShoulder.rotation.set(-1.6 - flail * 0.8, 0, 0.4);
+    rig.leftHip.rotation.x = 0.6 + flail * 0.65;
     rig.leftKnee.rotation.x = 0.9;
-    rig.rightHip.rotation.x = -0.4;
+    rig.rightHip.rotation.x = -0.4 - flail * 0.65;
     rig.rightKnee.rotation.x = 1.1;
   }
 }

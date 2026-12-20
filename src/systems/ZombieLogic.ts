@@ -230,11 +230,9 @@ export function stepZombieLogic(z: ZombieData, ctx: ZombieStepContext): ZombieSt
     z.leapElapsed += dt;
     const u = Math.min(1, z.leapElapsed / Math.max(0.05, z.leapDuration));
 
-    // Only minimal mid-air tracking so a sharp player dodge genuinely escapes!
+    // Pure ballistic arc: NO mid-air magnetic homing so sharp player dodges feel physically honest
     const currentAnchorX = ctx.playerX + localAnchor.x;
-    const trackDiff = currentAnchorX - z.leapTargetX;
-    const clampedTrack = Math.sign(trackDiff) * Math.min(Math.abs(trackDiff), 0.7);
-    const effectiveTargetX = z.leapTargetX + clampedTrack * 0.35;
+    const effectiveTargetX = z.leapTargetX;
 
     z.x = z.leapStartX + (effectiveTargetX - z.leapStartX) * u;
     z.z = z.leapStartZ + (localAnchor.z - z.leapStartZ) * u;
