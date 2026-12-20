@@ -96,7 +96,6 @@ export class EnvironmentLighting {
   private envScene: THREE.Scene;
   private envSkyMat: THREE.ShaderMaterial;
   private currentEnvRT: THREE.WebGLRenderTarget | null = null;
-  private lastEnvUpdateBiome = -1;
 
   private cTop = new THREE.Color();
   private cHorizon = new THREE.Color();
@@ -166,7 +165,7 @@ export class EnvironmentLighting {
     this.envSkyMat = this.skyMaterial.clone();
     this.envScene.add(new THREE.Mesh(new THREE.SphereGeometry(20, 14, 10), this.envSkyMat));
 
-    this.bakeEnvironment(initial, 0);
+    this.bakeEnvironment(initial);
   }
 
   setQuality(quality: QualityPreset): void {
@@ -179,7 +178,7 @@ export class EnvironmentLighting {
     this.sunLight.castShadow = quality !== 'PERFORMANCE';
   }
 
-  update(dt: number, biome: BiomeConfig, biomeIndex: number, onLightning?: (intensity: number) => void): void {
+  update(dt: number, biome: BiomeConfig, _biomeIndex: number, onLightning?: (intensity: number) => void): void {
     const lerpSpeed = Math.min(1, dt * 0.75);
 
     this.cTop.set(biome.skyTop);
@@ -226,11 +225,9 @@ export class EnvironmentLighting {
 
     // Avoid calling PMREMGenerator.fromScene() mid-run on biome changes, which can corrupt the
     // active WebGL render state/environment texture and black out the canvas on some GPUs/browsers.
-    this.lastEnvUpdateBiome = biomeIndex;
   }
 
-  private bakeEnvironment(biome: BiomeConfig, biomeIndex: number): void {
-    this.lastEnvUpdateBiome = biomeIndex;
+  private bakeEnvironment(biome: BiomeConfig): void {
     const eu = this.envSkyMat.uniforms;
     eu.uTopColor.value.set(biome.skyTop);
     eu.uHorizonColor.value.set(biome.skyHorizon);
