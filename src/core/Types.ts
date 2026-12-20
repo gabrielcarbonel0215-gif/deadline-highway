@@ -318,7 +318,8 @@ export interface GameEventMap {
   BIOME_CHANGE: { biome: BiomeId; index: number };
   DAMAGE_TAKEN: { amount: number; source: 'crash' | 'zombie' | 'explosion'; x: number; z: number };
   SUPPLY_COLLECTED: { armorRestored: number; ammoRestored: number; nitroRestored: number; scrap: number };
-  VEHICLE_REPAIRED: { amount: number; source: 'pickup' | 'field_kit'; armor: number; maxArmor: number };
+  VEHICLE_REPAIRED: { amount: number; source: 'pickup' | 'field_kit' | 'mechanic'; armor: number; maxArmor: number };
+  COMPANION_HARPOON: { archetype: ZombieArchetype; side: ClingSide; killed: boolean; damage: number };
   EXPLOSION: { x: number; z: number; radius: number; kind: 'barrel' | 'volatile' | 'car' };
   LIGHTNING_STRIKE: { intensity: number };
   MISSION_COMPLETED: { mission: ActiveMission };

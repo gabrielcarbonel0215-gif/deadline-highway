@@ -90,6 +90,10 @@ export class UIManager {
         'green'
       );
     });
+    this.engine.bus.on('COMPANION_HARPOON', (e) => {
+      const t = getTranslations(this.engine.progression.getSettings().language);
+      this.showToast(e.killed ? t.mechanicKill : t.mechanicHarpoon, 'amber');
+    });
     this.engine.bus.on('GAME_OVER', (e) => {
       this.lastStats = e.stats;
       this.render();

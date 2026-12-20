@@ -3,12 +3,14 @@ import { VEHICLES } from '../core/Constants';
 import type { VehicleId } from '../core/Types';
 import { buildCarWheel, buildLoftedCarBody, type CarStation } from '../graphics/MeshSculptor';
 import type { ProceduralTextureLibrary } from '../graphics/ProceduralTextures';
+import { buildCompanionRig, type CompanionRig } from './CompanionBuilder';
 
 export interface VehicleRig {
   root: THREE.Group;
   chassisPivot: THREE.Group;
   bodyGroup: THREE.Group;
   rollCenterY: number;
+  companion: CompanionRig;
   wheels: THREE.Group[];
   frontWheels: THREE.Group[];
   nitroFlames: THREE.Mesh[];
@@ -441,14 +443,14 @@ export function buildVehicle(
       nitroFlames.push(sideFlame);
     }
 
-    // Twin cylindrical wasteland fuel tanks strapped onto the rear fastback deck
-    for (const sx of [-0.34, 0.34]) {
-      const tank = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 0.88, 12), rustPlateMat);
+    // Twin cylindrical wasteland fuel tanks framing the mechanic's central rear saddle
+    for (const sx of [-0.5, 0.5]) {
+      const tank = new THREE.Mesh(new THREE.CylinderGeometry(0.155, 0.155, 0.88, 12), rustPlateMat);
       tank.rotation.x = Math.PI / 2;
-      tank.position.set(sx, 1.14, 1.48);
+      tank.position.set(sx, 1.13, 1.48);
       bodyGroup.add(tank);
-      const strap = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.38, 0.06), bareSteelMat);
-      strap.position.set(sx, 1.14, 1.48);
+      const strap = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.33, 0.06), bareSteelMat);
+      strap.position.set(sx, 1.13, 1.48);
       bodyGroup.add(strap);
     }
 
@@ -477,10 +479,10 @@ export function buildVehicle(
       bodyGroup.add(new THREE.Mesh(new THREE.TubeGeometry(railCurve, 14, 0.032, 6, false), bareSteelMat));
     }
   } else if (id === 'nomad') {
-    // Roof-strapped spare tire & twin fuel jerrycans + rusty side skirts
+    // Classic rear tailgate spare tire (keeps roof-rack basket clear for mechanic!) & twin jerrycans
     const spare = new THREE.Mesh(new THREE.TorusGeometry(0.32, 0.12, 8, 14), trimMat);
-    spare.rotation.x = Math.PI / 2;
-    spare.position.set(0, 1.98, 1.08);
+    spare.rotation.x = 0;
+    spare.position.set(0, 1.32, 2.38);
     bodyGroup.add(spare);
     for (const sx of [-0.52, 0.52]) {
       const can = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.34, 0.38), redValMat);
@@ -827,11 +829,16 @@ export function buildVehicle(
 
   setSuspensionVisual(0, 0, 0);
 
+  // Sculpted Mad Max-style wasteland mechanic companion perched on the rear deck
+  const companion = buildCompanionRig(id, textures);
+  bodyGroup.add(companion.root);
+
   return {
     root,
     chassisPivot,
     bodyGroup,
     rollCenterY,
+    companion,
     wheels,
     frontWheels,
     nitroFlames,

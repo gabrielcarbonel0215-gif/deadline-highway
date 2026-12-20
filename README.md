@@ -4,6 +4,13 @@ Sucesor espiritual moderno de *Zombie Highway* construido en **WebGL2 PBR (Three
 
 ![Icono Deadline Highway](public/icon-512.png)
 
+## Novedades v1.6.0 (El Mecánico del Yermo — Compañero estilo Mad Max)
+
+- **Compañero 3D Esculpido sobre el Vehículo (`CompanionBuilder.ts`)**: Personaje jorobado estilo Chumbucket (*Mad Max*) sentado en una **montura tubular de acero soldada** en la parte trasera de los 4 vehículos (*V8 Interceptor* entre los tanques dobles ampliados, *Nomad 4x4* en la baca con llanta de refacción en la compuerta trasera, *Viper GT-X* en la cubierta trasera y *Titan War-Rig* en la caja). Incluye torso/cráneo esculpidos, chaleco de cuero, gafas de soldar de latón ámbar, gorro de cuero, joroba asimétrica y **bufanda carmesí articulada** que ondea con la velocidad.
+- **Auto-Reparación con Soldadura en Marcha (`CompanionSystem.ts`)**: Cuando la armadura baja del `88%` (tras `2.2 s` de pausa después de un choque), el mecánico se inclina y suelda el chasis continuamente (`+3.2 HP/s`, hasta `+4.4 HP/s` sin zombis aferrados) con animación de llave inglesa y lluvia de chispas eléctricas azul-blancas y ámbar. También dispara una ráfaga de soldadura al usar `+ REPARAR` / `R`.
+- **Defensa con Arpón de Chatarra**: Vigila y gira hacia los zombis aferrados (`CLINGING >= 1.1 s`), disparando cada `6.5 s` un arpón de chatarra con trazador ámbar (`42` de daño perforante + `0.9 s` de aturdimiento), sonido, sangre, recompensas y aviso en el HUD (`MECÁNICO · ARPÓN!` / `MECÁNICO · BAJA!`).
+- **Reacción Física Completa**: Respira y mira alrededor en el garaje 3D, se inclina por fuerzas G al girar, se agacha durante el Nitro y reacciona al rebote de la suspensión.
+
 ## Novedades v1.5.0 (Chasis Anclado, Ejes Conectados y Giro con Nariz Real)
 
 - **Pivote de Rolido en el Eje (`chassisPivot`)**: La carrocería ahora pivota alrededor de la altura real de los ejes (`rollCenterY = wheelR`) en lugar del suelo (`y = 0`), manteniendo los pasos de rueda ajustados sobre las llantas durante curvas e impactos.
@@ -53,7 +60,7 @@ Sucesor espiritual moderno de *Zombie Highway* construido en **WebGL2 PBR (Three
 
 ## Instalación del APK en Android
 
-1. Descarga `DeadlineHighway-v1.5.0.apk` desde **Google Drive** (enlazado en la sección **Releases** de este repositorio).
+1. Descarga `DeadlineHighway-v1.6.0.apk` desde **Google Drive** (enlazado en la sección **Releases** de este repositorio).
 2. En tu teléfono Android, abre el archivo descargado.
 3. Si el sistema lo solicita, permite **"Instalar aplicaciones desconocidas"** para tu navegador o gestor de archivos.
 4. Instala y abre **Deadline Highway**. El juego funciona 100% offline en orientación horizontal (landscape).

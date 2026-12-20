@@ -30,6 +30,12 @@ import { EnvironmentLighting } from '../graphics/EnvironmentLighting';
 import { PostFX } from '../graphics/PostFX';
 import { createProceduralTextures, type ProceduralTextureLibrary } from '../graphics/ProceduralTextures';
 import { AIDirector } from '../systems/AIDirector';
+import {
+  createCompanionState,
+  notifyCompanionDamage,
+  notifyCompanionManualRepair,
+  stepCompanionSystem,
+} from '../systems/CompanionSystem';
 import { InputManager } from '../systems/InputManager';
 import { NativeBridge } from '../systems/NativeBridge';
 import {
@@ -106,6 +112,7 @@ export class GameEngine {
 
   private director = new AIDirector();
   private weapons = new WeaponSystem();
+  private companionState = createCompanionState();
   private zombies: ZombieEntry[] = [];
   private nextZombieId = 1;
 
@@ -136,6 +143,8 @@ export class GameEngine {
   private garageOrbitAngle = 2.45;
   private wasNitroActive = false;
   private lastBrake = false;
+  private lastSteer = 0;
+  private tmpVec = new THREE.Vector3();
   private camPosTarget = new THREE.Vector3();
   private camLookTarget = new THREE.Vector3();
   private camX = 0;
@@ -364,6 +373,7 @@ export class GameEngine {
     const amount = Math.round(this.player.maxArmor * 0.38);
     this.player.armor = Math.min(this.player.maxArmor, this.player.armor + amount);
     this.player.repairCooldown = 4.0;
+    notifyCompanionManualRepair(this.companionState);
     this.bus.emit('VEHICLE_REPAIRED', {
       amount,
       source: 'field_kit',
@@ -417,6 +427,8 @@ export class GameEngine {
     this.obstacles.clear();
     this.particles.clearTracks();
     this.director.reset();
+    this.companionState = createCompanionState();
+    this.lastSteer = 0;
 
     this.player = this.createFreshPlayerState();
     const startIdx = this.debugBiomeOverride ?? 0;
@@ -470,6 +482,8 @@ export class GameEngine {
     this.currentBiomeIdx = startIdx;
     this.currentBiome = BIOMES[startIdx];
     this.player = this.createFreshPlayerState();
+    this.companionState = createCompanionState();
+    this.lastSteer = 0;
     this.camX = 0;
     this.camVx = 0;
     this.camLookX = 0;
@@ -639,6 +653,7 @@ export class GameEngine {
 
     const input = this.input.sample();
     this.lastBrake = input.brake;
+    this.lastSteer = input.steer;
     const dir = this.director.update(dt, this.player.distance, this.player.armor / Math.max(1, this.player.maxArmor));
 
     const effectiveBiomeIdx = this.debugBiomeOverride ?? dir.biomeIndex;
@@ -921,6 +936,7 @@ export class GameEngine {
         this.shakeIntensity = Math.max(this.shakeIntensity, 0.35);
       }
       if (cr.damage > 0) {
+        if (!cr.smashed) notifyCompanionDamage(this.companionState);
         this.player.armor = Math.max(0, this.player.armor - cr.damage);
         this.player.damageFlash = 1.0;
         this.player.invulnTimer = cr.smashed ? 0.35 : 1.05;
@@ -936,6 +952,41 @@ export class GameEngine {
           return;
         }
       }
+    }
+
+    // Mad Max mechanic companion: field welding auto-repair + scrap harpoon assist
+    const compRes = stepCompanionSystem(
+      this.companionState,
+      this.player,
+      this.zombies.map((e) => e.data),
+      dt
+    );
+    if (compRes.emitWeldSpark) {
+      this.vehicleRig.companion.wrenchSparkAnchor.getWorldPosition(this.tmpVec);
+      this.particles.emitSparks(this.tmpVec.x, this.tmpVec.y, this.tmpVec.z, 5, 0, 0x7dd3fc);
+      this.particles.emitSparks(this.tmpVec.x, this.tmpVec.y, this.tmpVec.z, 4, 0, 0xffc04d);
+    }
+    if (compRes.harpoonShot) {
+      const z = compRes.harpoonShot.zombie;
+      this.vehicleRig.companion.muzzleAnchor.getWorldPosition(this.tmpVec);
+      this.particles.emitTracer(
+        [this.tmpVec.x, this.tmpVec.y, this.tmpVec.z],
+        [z.x, z.y + 0.9, z.z],
+        0xff9f1c
+      );
+      this.audio.playShot('magnum');
+      void this.native.haptic('light');
+      if (compRes.harpoonShot.killed) {
+        this.awardKill(z, 'gun');
+      } else {
+        this.particles.emitBloodBurst(z.x, z.y + 0.9, z.z, 7);
+      }
+      this.bus.emit('COMPANION_HARPOON', {
+        archetype: z.archetype,
+        side: compRes.harpoonShot.side,
+        killed: compRes.harpoonShot.killed,
+        damage: compRes.harpoonShot.damage,
+      });
     }
 
     // Progressive engine damage smoke under 45% armor
@@ -1005,6 +1056,15 @@ export class GameEngine {
       this.lastBrake && this.state === 'PLAYING'
     );
     this.vehicleRig.setSuspensionVisual(this.player.suspY, this.player.roll, this.player.pitch);
+    this.vehicleRig.companion.update({
+      time: this.time,
+      dt,
+      mode: this.state === 'PLAYING' ? this.companionState.mode : 'idle',
+      steer: this.state === 'PLAYING' ? this.lastSteer : 0,
+      speed: this.state === 'PLAYING' ? this.player.speed : 0,
+      suspY: this.player.suspY,
+      aimYaw: this.state === 'PLAYING' ? this.companionState.aimYaw : 0,
+    });
   }
 
   private updateCamera(dt: number): void {

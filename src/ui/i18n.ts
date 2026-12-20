@@ -69,6 +69,8 @@ export interface Translations {
   fireF: string;
   boost: string;
   tiltBadge: string;
+  mechanicHarpoon: string;
+  mechanicKill: string;
 }
 
 const ES: Translations = {
@@ -140,6 +142,8 @@ const ES: Translations = {
   fireF: 'CAPÓ',
   boost: 'NITRO',
   tiltBadge: 'INCLINA PARA GIRAR',
+  mechanicHarpoon: 'MECÁNICO · ARPÓN!',
+  mechanicKill: 'MECÁNICO · BAJA!',
 };
 
 const EN: Translations = {
@@ -211,6 +215,8 @@ const EN: Translations = {
   fireF: 'HOOD',
   boost: 'NITRO',
   tiltBadge: 'TILT TO STEER',
+  mechanicHarpoon: 'MECHANIC · HARPOON!',
+  mechanicKill: 'MECHANIC · KILL!',
 };
 
 export function getTranslations(lang: Language): Translations {
