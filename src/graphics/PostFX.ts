@@ -187,7 +187,20 @@ export class PostFX {
   setQuality(quality: QualityPreset): void {
     this.currentQuality = quality;
     const rawDPR = window.devicePixelRatio || 1;
-    const maxPR = quality === 'ULTRA' ? 2.0 : quality === 'HIGH' ? 1.85 : 1.35;
+    const isMobile =
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(pointer: coarse)').matches;
+    const maxPR =
+      quality === 'ULTRA'
+        ? isMobile
+          ? 1.5
+          : 2.0
+        : quality === 'HIGH'
+          ? isMobile
+            ? 1.3
+            : 1.75
+          : 1.15;
     this.currentPR = Math.min(rawDPR, maxPR);
     this.renderer.setPixelRatio(this.currentPR);
 
@@ -215,14 +228,15 @@ export class PostFX {
   }
 
   /**
-   * Adaptive FPS safeguard: steps internal render pixel ratio down when a device dips < 36 FPS.
+   * Adaptive FPS safeguard: steps internal render pixel ratio down rapidly when a device dips < 36 FPS.
    */
-  stepDownResolution(): boolean {
+  stepDownResolution(aggressive = false): boolean {
     if (this.currentQuality === 'ULTRA') {
       this.setQuality('HIGH');
       return true;
     }
-    const nextPR = Math.max(1.0, this.currentPR - 0.25);
+    const delta = aggressive ? 0.35 : 0.25;
+    const nextPR = Math.max(0.85, this.currentPR - delta);
     if (nextPR < this.currentPR - 0.05) {
       this.currentPR = nextPR;
       this.renderer.setPixelRatio(this.currentPR);

@@ -1279,11 +1279,11 @@ export class GameEngine {
       this.fps = Math.round(this.fpsFrames / this.fpsAccum);
       this.fpsFrames = 0;
       this.fpsAccum = 0;
-      if (this.state === 'PLAYING' && this.fps < 36) {
+      if ((this.state === 'PLAYING' || this.state === 'MENU') && this.fps < 36) {
         this.lowFpsWindows++;
-        if (this.lowFpsWindows >= 6) {
+        if (this.lowFpsWindows >= 2) {
           this.lowFpsWindows = 0;
-          this.postFX.stepDownResolution();
+          this.postFX.stepDownResolution(this.fps < 28);
         }
       } else {
         this.lowFpsWindows = 0;
