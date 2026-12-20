@@ -25,9 +25,15 @@ function normalizeModel(root: THREE.Group, targetLength?: number, targetHeight?:
   root.updateMatrixWorld(true);
   const box = new THREE.Box3().setFromObject(root);
   const size = new THREE.Vector3();
-  const center = new THREE.Vector3();
   box.getSize(size);
-  box.getCenter(center);
+
+  // If a vehicle GLB was authored sideways along X instead of Z, rotate front (-X) to face forward (-Z)
+  if (targetLength && size.x > size.z * 1.15) {
+    root.rotation.y = -Math.PI / 2;
+    root.updateMatrixWorld(true);
+    box.setFromObject(root);
+    box.getSize(size);
+  }
 
   let scale = 1;
   if (targetLength && size.z > 0.01) {
