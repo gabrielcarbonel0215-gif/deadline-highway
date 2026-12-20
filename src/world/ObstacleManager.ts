@@ -14,7 +14,7 @@ import type { ObstacleBlueprint } from '../systems/AIDirector';
 interface ObstacleEntry {
   data: ObstacleData;
   mesh: THREE.Group;
-  beaconLight?: THREE.PointLight;
+  beaconGlow?: THREE.Mesh;
   beaconBulb?: THREE.Mesh;
 }
 
@@ -72,11 +72,14 @@ export class ObstacleManager {
   private sharedCarShadowGeo: THREE.PlaneGeometry;
   private sharedBusShadowGeo: THREE.PlaneGeometry;
   private sharedBarricadeShadowGeo: THREE.PlaneGeometry;
+  private sharedGlowGeo: THREE.PlaneGeometry;
   private repairCrossTex: THREE.CanvasTexture;
+  private softGlowTex: THREE.CanvasTexture;
 
   constructor(private scene: THREE.Scene, textures: ProceduralTextureLibrary) {
     this.carBodyTex = textures.carBody;
     this.repairCrossTex = textures.repairCross;
+    this.softGlowTex = textures.softGlow;
     this.concreteMat = new THREE.MeshStandardMaterial({
       map: textures.concrete.map,
       normalMap: textures.concrete.normalMap,
@@ -114,6 +117,8 @@ export class ObstacleManager {
     this.sharedBusShadowGeo.rotateX(-Math.PI / 2);
     this.sharedBarricadeShadowGeo = new THREE.PlaneGeometry(3.5, 2.0);
     this.sharedBarricadeShadowGeo.rotateX(-Math.PI / 2);
+    this.sharedGlowGeo = new THREE.PlaneGeometry(5.6, 5.6);
+    this.sharedGlowGeo.rotateX(-Math.PI / 2);
     this.sharedSedanGeo = buildLoftedCarBody(SEDAN_STATIONS);
     this.sharedBusGeo = buildVaultedBusGeo(2.5, 9.8);
     this.sharedJerseyGeo = buildJerseyBarrierGeo(2.7, 1.12, 0.72);
@@ -156,7 +161,7 @@ export class ObstacleManager {
 
   private buildObstacleMesh(data: ObstacleData): {
     mesh: THREE.Group;
-    beaconLight?: THREE.PointLight;
+    beaconGlow?: THREE.Mesh;
     beaconBulb?: THREE.Mesh;
   } {
     const g = new THREE.Group();
@@ -249,10 +254,21 @@ export class ObstacleManager {
       beaconBulb.position.set(0, data.height + 0.28, 0);
       g.add(beaconBulb);
 
-      const beaconLight = new THREE.PointLight(0x22c55e, 4.2, 10);
-      beaconLight.position.y = 1.35;
-      g.add(beaconLight);
-      return { mesh: g, beaconLight, beaconBulb };
+      const beaconGlow = new THREE.Mesh(
+        this.sharedGlowGeo,
+        new THREE.MeshBasicMaterial({
+          map: this.softGlowTex,
+          color: 0x22c55e,
+          transparent: true,
+          opacity: 0.42,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        })
+      );
+      beaconGlow.scale.set(0.65, 1, 0.65);
+      beaconGlow.position.y = 0.032;
+      g.add(beaconGlow);
+      return { mesh: g, beaconGlow, beaconBulb };
     }
 
     if (data.type === 'supply') {
@@ -287,7 +303,7 @@ export class ObstacleManager {
       chute.position.set(0.05, data.height * 0.82, 0);
       g.add(chute);
 
-      // Subtle discrete green locator flare (no loud neon ring)
+      // Subtle discrete green locator flare (no PointLight!)
       const beaconBulb = new THREE.Mesh(
         new THREE.SphereGeometry(0.09, 10, 8),
         new THREE.MeshBasicMaterial({ color: 0x34d399 })
@@ -295,10 +311,21 @@ export class ObstacleManager {
       beaconBulb.position.set(0, data.height + 0.2, 0);
       g.add(beaconBulb);
 
-      const beaconLight = new THREE.PointLight(0x34d399, 2.6, 8);
-      beaconLight.position.y = 1.4;
-      g.add(beaconLight);
-      return { mesh: g, beaconLight, beaconBulb };
+      const beaconGlow = new THREE.Mesh(
+        this.sharedGlowGeo,
+        new THREE.MeshBasicMaterial({
+          map: this.softGlowTex,
+          color: 0x34d399,
+          transparent: true,
+          opacity: 0.36,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        })
+      );
+      beaconGlow.scale.set(0.6, 1, 0.6);
+      beaconGlow.position.y = 0.03;
+      g.add(beaconGlow);
+      return { mesh: g, beaconGlow, beaconBulb };
     }
 
     if (data.type === 'bus') {
@@ -457,10 +484,21 @@ export class ObstacleManager {
       fireMesh.position.set(0, 1.55, -0.8);
       g.add(fireMesh);
 
-      const pl = new THREE.PointLight(0xff6a1a, 7.5, 14, 1.6);
-      pl.position.set(0, 2.1, -0.8);
-      g.add(pl);
-      return { mesh: g, beaconLight: pl, beaconBulb: fireMesh };
+      const beaconGlow = new THREE.Mesh(
+        this.sharedGlowGeo,
+        new THREE.MeshBasicMaterial({
+          map: this.softGlowTex,
+          color: 0xff6a1a,
+          transparent: true,
+          opacity: 0.45,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        })
+      );
+      beaconGlow.scale.set(1.25, 1, 1.25);
+      beaconGlow.position.set(0, 0.036, -0.6);
+      g.add(beaconGlow);
+      return { mesh: g, beaconGlow, beaconBulb: fireMesh };
     }
 
     // Natural abandoned yaw & subtle flat-tire lean
@@ -483,11 +521,17 @@ export class ObstacleManager {
       if (entry.data.type === 'supply' && entry.beaconBulb) {
         const pulse = Math.sin(time * 5) > 0.35;
         (entry.beaconBulb.material as THREE.MeshBasicMaterial).color.setHex(pulse ? 0x34d399 : 0x164e3f);
-        if (entry.beaconLight) entry.beaconLight.intensity = pulse ? 3.2 : 0.8;
+        if (entry.beaconGlow) {
+          (entry.beaconGlow.material as THREE.MeshBasicMaterial).opacity = pulse ? 0.48 : 0.16;
+        }
       } else if (entry.data.type === 'repair_kit' && entry.beaconBulb) {
         const pulse = 0.5 + 0.5 * Math.sin(time * 6.5);
         (entry.beaconBulb.material as THREE.MeshBasicMaterial).color.setHex(pulse > 0.4 ? 0x4ade80 : 0x15803d);
-        if (entry.beaconLight) entry.beaconLight.intensity = 2.4 + pulse * 3.0;
+        if (entry.beaconGlow) {
+          (entry.beaconGlow.material as THREE.MeshBasicMaterial).opacity = 0.24 + pulse * 0.34;
+          const sc = 0.58 + pulse * 0.18;
+          entry.beaconGlow.scale.set(sc, 1, sc);
+        }
         entry.mesh.position.y = Math.sin(time * 3.2 + entry.data.id) * 0.05;
       } else if (entry.data.type === 'barricade' && entry.beaconBulb) {
         const on = Math.sin(time * 5.5 + entry.data.id) > 0.1;
@@ -496,13 +540,15 @@ export class ObstacleManager {
         const on = Math.sin(time * 10 + entry.data.id) > 0;
         (entry.beaconBulb.material as THREE.MeshBasicMaterial).color.setHex(on ? 0xdc2626 : 0x2a0a0d);
       } else if (entry.data.type === 'burning_car') {
-        if (entry.beaconLight) {
-          entry.beaconLight.intensity = 6.5 + Math.sin(time * 19 + entry.data.id) * 2.5;
+        const flick = 0.85 + Math.sin(time * 18 + entry.data.id) * 0.18;
+        if (entry.beaconGlow) {
+          (entry.beaconGlow.material as THREE.MeshBasicMaterial).opacity = 0.36 * flick;
+          entry.beaconGlow.scale.set(1.18 * flick, 1, 1.18 * flick);
         }
         if (entry.beaconBulb) {
           entry.beaconBulb.scale.y = 0.82 + Math.sin(time * 16 + entry.data.id) * 0.22;
         }
-        if (emitFireSmoke && Math.random() < dt * 8 && entry.data.z > -95 && entry.data.z < 12) {
+        if (emitFireSmoke && Math.random() < dt * 6 && entry.data.z > -95 && entry.data.z < 12) {
           emitFireSmoke(entry.data.x, 1.7, entry.data.z - 0.8);
         }
       }
@@ -525,7 +571,8 @@ export class ObstacleManager {
         obj.geometry !== this.sharedBarrelGeo &&
         obj.geometry !== this.sharedCarShadowGeo &&
         obj.geometry !== this.sharedBusShadowGeo &&
-        obj.geometry !== this.sharedBarricadeShadowGeo
+        obj.geometry !== this.sharedBarricadeShadowGeo &&
+        obj.geometry !== this.sharedGlowGeo
       ) {
         obj.geometry.dispose();
       }
@@ -552,6 +599,7 @@ export class ObstacleManager {
     this.sharedCarShadowGeo.dispose();
     this.sharedBusShadowGeo.dispose();
     this.sharedBarricadeShadowGeo.dispose();
+    this.sharedGlowGeo.dispose();
     this.sharedShadowMat.dispose();
     this.concreteMat.dispose();
     this.rustMat.dispose();

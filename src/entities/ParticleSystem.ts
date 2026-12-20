@@ -80,22 +80,24 @@ export class ParticleSystem {
   private rainMesh: THREE.InstancedMesh;
   private rainMat: THREE.ShaderMaterial;
   private rainDrops: RainDropState[] = [];
-  private rainCount = 550;
+  private rainCount = 260;
 
   // Ground raindrop splash ripples (single draw call)
   private splashMesh: THREE.InstancedMesh;
   private splashStates: SplashState[] = [];
-  private splashCount = 90;
+  private splashCount = 44;
 
   private dummy = new THREE.Object3D();
 
-  // Floating ash / dust motes
+  // Floating ash / desert dust motes
   private ashPoints: THREE.Points;
   private ashPositions: Float32Array;
-  private ashCount = 95;
+  private ashCount = 60;
 
   private tracers: TracerBeam[] = [];
-  private maxParticles = 280;
+  private maxParticles = 240;
+  private prevSparkCount = 0;
+  private prevSmokeCount = 0;
 
   constructor(private scene: THREE.Scene, textures: ProceduralTextureLibrary) {
     for (let i = 0; i < this.maxParticles; i++) {
@@ -284,7 +286,36 @@ export class ParticleSystem {
       p.maxLife = isWet ? 0.38 : 0.3;
       p.life = p.maxLife;
       if (isWet) p.color.setRGB(0.68, 0.72, 0.76);
-      else p.color.setRGB(0.55, 0.48, 0.38);
+      else p.color.setRGB(0.68, 0.52, 0.36);
+    }
+  }
+
+  /** Dramatic ochre desert tire dust / wet spray plumes when drifting hard */
+  emitDriftDust(
+    playerX: number,
+    wheelHalfSpread: number,
+    rearZ: number,
+    driftIntensity: number,
+    wetness: number
+  ): void {
+    if (driftIntensity < 0.25 || Math.random() > 0.78) return;
+    const isWet = wetness > 0.35;
+    for (const sx of [-1, 1]) {
+      const p = this.alloc();
+      if (!p) break;
+      p.active = true;
+      p.kind = 'smoke';
+      p.x = playerX + sx * wheelHalfSpread + (Math.random() - 0.5) * 0.25;
+      p.y = 0.16 + Math.random() * 0.2;
+      p.z = rearZ + 0.25;
+      p.vx = sx * (0.9 + Math.random() * 1.4) * driftIntensity;
+      p.vy = (isWet ? 1.1 : 0.85) + Math.random() * 1.1;
+      p.vz = 6 + Math.random() * 5;
+      p.gravity = 0.3;
+      p.maxLife = isWet ? 0.42 : 0.52;
+      p.life = p.maxLife;
+      if (isWet) p.color.setRGB(0.7, 0.74, 0.78);
+      else p.color.setRGB(0.76, 0.55, 0.34);
     }
   }
 
@@ -364,12 +395,18 @@ export class ParticleSystem {
       }
     }
 
-    for (let i = sCount; i < this.maxParticles; i++) this.sparkPos[i * 3 + 1] = -999;
-    for (let i = mCount; i < this.maxParticles; i++) this.smokePos[i * 3 + 1] = -999;
-    this.sparkGeo.attributes.position.needsUpdate = true;
-    this.sparkGeo.attributes.color.needsUpdate = true;
-    this.smokeGeo.attributes.position.needsUpdate = true;
-    this.smokeGeo.attributes.color.needsUpdate = true;
+    if (sCount > 0 || this.prevSparkCount > 0) {
+      for (let i = sCount; i < this.maxParticles; i++) this.sparkPos[i * 3 + 1] = -999;
+      this.sparkGeo.attributes.position.needsUpdate = true;
+      this.sparkGeo.attributes.color.needsUpdate = true;
+      this.prevSparkCount = sCount;
+    }
+    if (mCount > 0 || this.prevSmokeCount > 0) {
+      for (let i = mCount; i < this.maxParticles; i++) this.smokePos[i * 3 + 1] = -999;
+      this.smokeGeo.attributes.position.needsUpdate = true;
+      this.smokeGeo.attributes.color.needsUpdate = true;
+      this.prevSmokeCount = mCount;
+    }
 
     // Instanced realistic translucent rain ribbons
     const rainActive = rainIntensity > 0.04;

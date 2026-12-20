@@ -23,6 +23,11 @@ function makePlayer(): PlayerState {
     roll: 0,
     rollVel: 0,
     pitch: 0,
+    yaw: 0,
+    yawVel: 0,
+    driftAngle: 0,
+    suspY: 0,
+    suspVel: 0,
     steerAngle: 0,
     stability: 0,
     rolloverTimer: 0,
@@ -246,5 +251,28 @@ describe('PhysicsSystem', () => {
     expect(res.repairs.length).toBe(1);
     expect(res.crashes.length).toBe(0);
     expect(kit.active).toBe(false);
+  });
+
+  it('produces dynamic heading yaw, drift angle, and suspension heave when steering', () => {
+    const player = makePlayer();
+    let maxSuspDelta = 0;
+    let maxDrift = 0;
+    let maxYaw = 0;
+    for (let i = 0; i < 30; i++) {
+      stepPlayerPhysics(
+        player,
+        [],
+        { steer: 1, nitro: false, brake: false, biomeSpeedMult: 1, stats },
+        1 / 60
+      );
+      if (Math.abs(player.suspY) > maxSuspDelta) {
+        maxSuspDelta = Math.abs(player.suspY);
+      }
+      if (player.driftAngle > maxDrift) maxDrift = player.driftAngle;
+      if (Math.abs(player.yaw) > maxYaw) maxYaw = Math.abs(player.yaw);
+    }
+    expect(maxYaw).toBeGreaterThan(0.05);
+    expect(maxDrift).toBeGreaterThan(0.3);
+    expect(maxSuspDelta).toBeGreaterThan(0.002);
   });
 });

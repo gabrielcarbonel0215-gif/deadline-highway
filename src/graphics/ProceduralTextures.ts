@@ -746,8 +746,8 @@ export function createProceduralTextures(maxAnisotropy: number): ProceduralTextu
   const rustedMetal = buildRustedMetalTextures(aniso);
   const carBody = buildCarBodyTextures(aniso);
   const carbonFiber = buildCarbonFiber();
-  const signQuarantine = buildHighwaySign('SECTOR 09 · CUARENTENA', 'EXTREMA PRECAUCIÓN  ▲  6.2 KM', '#17402c', '#f59e0b');
-  const signHighway = buildHighwaySign('DEADLINE HWY 66', 'EVACUACIÓN SUR  →  ABIERTO', '#1b365d', '#e5e7eb');
+  const signQuarantine = buildHighwaySign('SECTOR 09 · CIUDADELA', 'PELIGRO EXTREMO  ▲  6.2 KM', '#3b2416', '#f59e0b');
+  const signHighway = buildHighwaySign('RUTA 66 · EL YERMO', 'COMBUSTIBLE Y AGUA  →  SUR', '#2b2622', '#e5a04d');
   const hazardStripe = buildHazardStripe();
   const zombieSkin = buildZombieSkinTextures(aniso);
   const zombieCloth = buildZombieCloth();

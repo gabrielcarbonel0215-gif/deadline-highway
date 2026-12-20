@@ -46,6 +46,7 @@ export class UIManager {
     warnF: HTMLElement;
     fps: HTMLElement;
     toast: HTMLElement;
+    fxOverlay: HTMLElement;
     touchWrap: HTMLElement;
     tiltHint: HTMLElement;
   }> = {};
@@ -70,8 +71,8 @@ export class UIManager {
       const lang = this.engine.progression.getSettings().language;
       const name =
         lang === 'en'
-          ? ['ABANDONED HIGHWAY', 'COASTAL STORM', 'QUARANTINE ZONE', 'BLOOD DAWN'][e.index]
-          : ['AUTOPISTA ABANDONADA', 'TORMENTA COSTERA', 'ZONA DE CUARENTENA', 'AMANECER DE SANGRE'][e.index];
+          ? ['WASTELAND HIGHWAY', 'COASTAL STORM', 'QUARANTINE ZONE', 'BLOOD DAWN'][e.index]
+          : ['AUTOPISTA DEL YERMO', 'TORMENTA COSTERA', 'ZONA DE CUARENTENA', 'AMANECER DE SANGRE'][e.index];
       this.showToast(`SECTOR 0${e.index + 1} · ${name}`, 'amber');
     });
     this.engine.bus.on('ZOMBIE_DODGED', () => {
@@ -640,6 +641,7 @@ export class UIManager {
 
     this.root.innerHTML = `
       <div class="hud-layer">
+        <div class="hud-fx-overlay" id="hud-fx-overlay"></div>
         <div class="hud-top">
           <div class="hud-cluster">
             <div class="hud-metric">
@@ -744,6 +746,7 @@ export class UIManager {
       warnF: this.root.querySelector<HTMLElement>('#warn-f')!,
       fps: this.root.querySelector<HTMLElement>('#hud-fps')!,
       toast: this.root.querySelector<HTMLElement>('#hud-toast')!,
+      fxOverlay: this.root.querySelector<HTMLElement>('#hud-fx-overlay')!,
       touchWrap: this.root.querySelector<HTMLElement>('#touch-wrap')!,
     };
 
@@ -823,6 +826,23 @@ export class UIManager {
     const nitroPct = Math.max(0, Math.min(100, (snap.nitro / Math.max(0.1, snap.nitroCap)) * 100));
     this.hudEls.nitroFill!.style.width = `${nitroPct}%`;
     this.hudEls.fps!.textContent = `${snap.fps}`;
+
+    if (this.hudEls.fxOverlay) {
+      const dmg = Math.max(0, Math.min(1, snap.damageFlash));
+      const rollWarn = Math.max(0, Math.abs(snap.stability) - 0.58) * 1.4;
+      const shadows: string[] = [];
+      if (dmg > 0.02) {
+        shadows.push(`inset 0 0 90px rgba(239, 51, 64, ${(dmg * 0.65).toFixed(2)})`);
+      }
+      if (snap.nitroActive) {
+        shadows.push('inset 0 0 70px rgba(255, 138, 42, 0.28)');
+      }
+      if (rollWarn > 0.05) {
+        const xOff = snap.stability < 0 ? '48px' : '-48px';
+        shadows.push(`inset ${xOff} 0 80px -24px rgba(245, 158, 11, ${Math.min(0.65, rollWarn * 0.6).toFixed(2)})`);
+      }
+      this.hudEls.fxOverlay.style.boxShadow = shadows.join(', ');
+    }
 
     const balPct = Math.max(4, Math.min(96, 50 + snap.stability * 46));
     this.hudEls.balancePin!.style.left = `${balPct}%`;

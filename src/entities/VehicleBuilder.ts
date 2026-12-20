@@ -11,14 +11,11 @@ export interface VehicleRig {
   frontWheels: THREE.Group[];
   nitroFlames: THREE.Mesh[];
   brakeLights: THREE.Mesh[];
-  headlightLeft: THREE.SpotLight;
-  headlightRight: THREE.SpotLight;
+  headlightMain: THREE.SpotLight;
   headlightTarget: THREE.Object3D;
   headlightCones: THREE.Mesh[];
   headlightLenses: THREE.Mesh[];
-  muzzleFlashLeft: THREE.PointLight;
-  muzzleFlashRight: THREE.PointLight;
-  muzzleFlashTop: THREE.PointLight;
+  supercharger?: THREE.Object3D;
   muzzleMeshLeft: THREE.Mesh;
   muzzleMeshRight: THREE.Mesh;
   muzzleMeshTop: THREE.Mesh;
@@ -140,44 +137,64 @@ export function buildVehicle(
     color: new THREE.Color(cfg.bodyColor),
     map: textures.carBody.map,
     normalMap: textures.carBody.normalMap,
-    normalScale: new THREE.Vector2(0.45, 0.45),
+    normalScale: new THREE.Vector2(0.55, 0.55),
     roughnessMap: textures.carBody.roughnessMap,
-    metalness: 0.68,
-    roughness: 0.46,
-    clearcoat: 0.85,
-    clearcoatRoughness: 0.18,
+    metalness: 0.58,
+    roughness: 0.58,
+    clearcoat: 0.28,
+    clearcoatRoughness: 0.38,
   });
 
   const trimMat = new THREE.MeshStandardMaterial({
-    color: 0x1d2025,
-    roughness: 0.56,
+    color: 0x1a1c1f,
+    roughness: 0.6,
     metalness: 0.72,
+  });
+
+  const rustPlateMat = new THREE.MeshStandardMaterial({
+    color: 0x5c3622,
+    normalMap: textures.rustedMetal.normalMap,
+    roughnessMap: textures.rustedMetal.roughnessMap,
+    roughness: 0.86,
+    metalness: 0.48,
+  });
+
+  const bareSteelMat = new THREE.MeshStandardMaterial({
+    color: 0x7b8086,
+    roughness: 0.42,
+    metalness: 0.82,
+  });
+
+  const redValMat = new THREE.MeshStandardMaterial({
+    color: 0xb91c1c,
+    roughness: 0.35,
+    metalness: 0.25,
   });
 
   const carbonMat = new THREE.MeshStandardMaterial({
     map: textures.carbonFiber,
-    roughness: 0.44,
+    roughness: 0.48,
     metalness: 0.38,
   });
 
   const accentMat = new THREE.MeshStandardMaterial({
     color: new THREE.Color(cfg.accentColor),
-    roughness: 0.38,
-    metalness: 0.45,
+    roughness: 0.46,
+    metalness: 0.42,
   });
 
   const glassMat = new THREE.MeshPhysicalMaterial({
     color: 0x0d151e,
-    roughness: 0.08,
-    metalness: 0.25,
-    clearcoat: 1.0,
-    clearcoatRoughness: 0.04,
+    roughness: 0.12,
+    metalness: 0.28,
+    clearcoat: 0.85,
+    clearcoatRoughness: 0.08,
   });
 
   const chromeMat = new THREE.MeshStandardMaterial({
-    color: 0x8d959f,
-    roughness: 0.38,
-    metalness: 0.85,
+    color: 0xaab2bc,
+    roughness: 0.28,
+    metalness: 0.9,
   });
 
   const w = cfg.width;
@@ -213,16 +230,42 @@ export function buildVehicle(
   grille.position.set(0, grilleY, -halfL + 0.04);
   bodyGroup.add(grille);
 
-  // Chrome/steel tubular bumpers & bullbar
+  // Hero attachments & nitro flames registry (side zoomies, rear pipes & titan smokestacks)
+  const nitroFlames: THREE.Mesh[] = [];
+  const flameGeo = new THREE.ConeGeometry(0.14, 1.5, 10);
+  flameGeo.rotateX(Math.PI / 2);
+  flameGeo.translate(0, 0, 0.75);
+  const flameMat = new THREE.MeshBasicMaterial({
+    color: 0xff8a2a,
+    transparent: true,
+    opacity: 0.9,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  let supercharger: THREE.Object3D | undefined;
+
+  // Welded spiked ramming bullbar / bumper (all vehicles)
   const bullCurve = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(-w * 0.46, grilleY - 0.14, -halfL - 0.08),
-    new THREE.Vector3(-w * 0.34, grilleY + 0.16, -halfL - 0.16),
-    new THREE.Vector3(w * 0.34, grilleY + 0.16, -halfL - 0.16),
-    new THREE.Vector3(w * 0.46, grilleY - 0.14, -halfL - 0.08),
+    new THREE.Vector3(-w * 0.48, grilleY - 0.16, -halfL - 0.08),
+    new THREE.Vector3(-w * 0.36, grilleY + 0.2, -halfL - 0.22),
+    new THREE.Vector3(w * 0.36, grilleY + 0.2, -halfL - 0.22),
+    new THREE.Vector3(w * 0.48, grilleY - 0.16, -halfL - 0.08),
   ]);
-  const bullMesh = new THREE.Mesh(new THREE.TubeGeometry(bullCurve, 18, 0.048, 8, false), trimMat);
-  bullMesh.castShadow = true;
-  bodyGroup.add(bullMesh);
+  bodyGroup.add(new THREE.Mesh(new THREE.TubeGeometry(bullCurve, 14, 0.052, 7, false), bareSteelMat));
+  const spikeGeo = new THREE.ConeGeometry(0.055, 0.34, 6);
+  spikeGeo.rotateX(-Math.PI / 2);
+  const spikeCount = id === 'titan' ? 7 : 5;
+  for (let s = 0; s < spikeCount; s++) {
+    const t = s / (spikeCount - 1);
+    const sx = (t - 0.5) * w * 0.78;
+    const spike = new THREE.Mesh(spikeGeo, bareSteelMat);
+    spike.position.set(sx, grilleY - 0.04, -halfL - 0.3);
+    bodyGroup.add(spike);
+  }
+  const plowPlate = new THREE.Mesh(new THREE.BoxGeometry(w * 0.88, 0.26, 0.1), rustPlateMat);
+  plowPlate.position.set(0, grilleY - 0.18, -halfL - 0.14);
+  plowPlate.rotation.x = 0.36;
+  bodyGroup.add(plowPlate);
 
   // Flush sloped windshield, rear glass, and side greenhouse windows
   const roofY = id === 'viper' ? 1.2 : id === 'titan' ? 2.02 : id === 'nomad' ? 1.82 : 1.4;
@@ -234,6 +277,14 @@ export function buildVehicle(
   ws.position.set(0, roofY - 0.18, wsZ);
   ws.rotation.x = wsRot;
   bodyGroup.add(ws);
+
+  // Welded steel windshield cage slats (classic wasteland armor)
+  for (const bx of [-0.42, 0.42]) {
+    const slat = new THREE.Mesh(new THREE.BoxGeometry(0.035, wsLen * 0.9, 0.025), bareSteelMat);
+    slat.position.set(bx, roofY - 0.175, wsZ - 0.02);
+    slat.rotation.x = wsRot;
+    bodyGroup.add(slat);
+  }
 
   // Side greenhouse windows angled to match tumblehome
   const sideWinZ = id === 'nomad' ? 0.65 : id === 'titan' ? -0.32 : id === 'viper' ? 0.25 : 0.2;
@@ -263,7 +314,7 @@ export function buildVehicle(
   rw.rotation.x = rwRot;
   bodyGroup.add(rw);
 
-  // Subtle racing / tactical hood stripe
+  // Subtle weathered racing / war-paint hood stripe
   const hoodZ = id === 'titan' ? -1.9 : -1.48;
   const hoodY = id === 'viper' ? 0.8 : id === 'titan' ? 1.38 : id === 'nomad' ? 1.24 : 1.0;
   const stripe = new THREE.Mesh(new THREE.PlaneGeometry(0.24, 1.18), accentMat);
@@ -273,28 +324,76 @@ export function buildVehicle(
 
   // Hero archetype attachments
   if (id === 'interceptor') {
-    // Detailed supercharger blower with intake cylinders
-    const blower = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.22, 0.62, 12), chromeMat);
-    blower.rotation.x = Math.PI / 2;
-    blower.position.set(0, 1.1, -1.45);
-    blower.castShadow = true;
-    bodyGroup.add(blower);
-    const intake = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.16, 0.22), trimMat);
-    intake.position.set(0, 1.22, -1.68);
-    bodyGroup.add(intake);
+    // Iconic Mad Max Weiand V8 Supercharger blower protruding through hood
+    const scGroup = new THREE.Group();
+    scGroup.position.set(0, 1.04, -1.36);
+    const housing = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.32, 0.68), bareSteelMat);
+    housing.position.y = 0.12;
+    scGroup.add(housing);
+    const scoop = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.18, 0.58), chromeMat);
+    scoop.position.set(0, 0.34, -0.02);
+    scGroup.add(scoop);
+    // 3 red butterfly intake valves!
+    for (const vx of [-0.15, 0, 0.15]) {
+      const valve = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.068, 0.05, 10), redValMat);
+      valve.rotation.x = Math.PI / 2;
+      valve.position.set(vx, 0.34, -0.32);
+      scGroup.add(valve);
+    }
+    // Twin front pulleys & serpentine drive belt
+    for (const py of [0.06, 0.24]) {
+      const pulley = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.085, 0.06, 10), trimMat);
+      pulley.rotation.x = Math.PI / 2;
+      pulley.position.set(0, py, -0.38);
+      scGroup.add(pulley);
+    }
+    const belt = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.22, 0.04), trimMat);
+    belt.position.set(0, 0.15, -0.38);
+    scGroup.add(belt);
+    bodyGroup.add(scGroup);
+    supercharger = scGroup;
+
+    // Quad side-exit zoomie exhaust pipes behind EACH front wheel arch + side nitro flames!
+    for (const sx of [-1, 1]) {
+      for (let e = 0; e < 4; e++) {
+        const pipe = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.048, 0.44, 8), rustPlateMat);
+        pipe.rotation.z = sx * -1.18;
+        pipe.rotation.y = sx * -0.45;
+        pipe.position.set(sx * 1.04, 0.48 + e * 0.055, -0.68 + e * 0.16);
+        bodyGroup.add(pipe);
+      }
+      const sideFlame = new THREE.Mesh(flameGeo, flameMat.clone());
+      sideFlame.scale.set(0.55, 0.55, 0.48);
+      sideFlame.rotation.y = sx * 0.9;
+      sideFlame.position.set(sx * 1.18, 0.56, -0.38);
+      sideFlame.visible = false;
+      bodyGroup.add(sideFlame);
+      nitroFlames.push(sideFlame);
+    }
+
+    // Twin cylindrical wasteland fuel tanks strapped onto the rear fastback deck
+    for (const sx of [-0.34, 0.34]) {
+      const tank = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 0.88, 12), rustPlateMat);
+      tank.rotation.x = Math.PI / 2;
+      tank.position.set(sx, 1.14, 1.48);
+      bodyGroup.add(tank);
+      const strap = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.38, 0.06), bareSteelMat);
+      strap.position.set(sx, 1.14, 1.48);
+      bodyGroup.add(strap);
+    }
 
     // Armored fastback louvers
     for (let i = 0; i < 4; i++) {
-      const lv = new THREE.Mesh(new THREE.BoxGeometry(1.36, 0.032, 0.14), carbonMat);
+      const lv = new THREE.Mesh(new THREE.BoxGeometry(1.36, 0.032, 0.14), rustPlateMat);
       lv.position.set(0, 1.34 - i * 0.075, 0.68 + i * 0.2);
       lv.rotation.x = -0.34;
       bodyGroup.add(lv);
     }
 
-    // Subtle ducktail rear lip
-    const spoiler = new THREE.Mesh(new THREE.BoxGeometry(1.76, 0.06, 0.26), carbonMat);
-    spoiler.position.set(0, 1.05, 2.08);
-    spoiler.rotation.x = -0.32;
+    // Welded steel rear ducktail spoiler
+    const spoiler = new THREE.Mesh(new THREE.BoxGeometry(1.82, 0.065, 0.28), bareSteelMat);
+    spoiler.position.set(0, 1.07, 2.08);
+    spoiler.rotation.x = -0.34;
     bodyGroup.add(spoiler);
 
     // Tubular exterior roll-cage rails
@@ -305,42 +404,76 @@ export function buildVehicle(
         new THREE.Vector3(sx * 0.94, 1.42, 0.56),
         new THREE.Vector3(sx * 1.02, 1.04, 1.62),
       ]);
-      bodyGroup.add(new THREE.Mesh(new THREE.TubeGeometry(railCurve, 18, 0.03, 8, false), trimMat));
+      bodyGroup.add(new THREE.Mesh(new THREE.TubeGeometry(railCurve, 14, 0.032, 6, false), bareSteelMat));
     }
   } else if (id === 'nomad') {
+    // Roof-strapped spare tire & twin fuel jerrycans + rusty side skirts
+    const spare = new THREE.Mesh(new THREE.TorusGeometry(0.32, 0.12, 8, 14), trimMat);
+    spare.rotation.x = Math.PI / 2;
+    spare.position.set(0, 1.98, 1.08);
+    bodyGroup.add(spare);
+    for (const sx of [-0.52, 0.52]) {
+      const can = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.34, 0.38), redValMat);
+      can.position.set(sx, 1.98, 0.55);
+      bodyGroup.add(can);
+      const skirt = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.28, 2.4), rustPlateMat);
+      skirt.position.set(sx * 2.15, 0.62, 0.1);
+      bodyGroup.add(skirt);
+    }
     for (const sx of [-0.68, 0.68]) {
       const rCurve = new THREE.CatmullRomCurve3([
         new THREE.Vector3(sx, 1.84, -0.2),
-        new THREE.Vector3(sx, 1.94, 0.05),
-        new THREE.Vector3(sx, 1.94, 1.62),
+        new THREE.Vector3(sx, 1.96, 0.05),
+        new THREE.Vector3(sx, 1.96, 1.62),
         new THREE.Vector3(sx, 1.82, 1.84),
       ]);
-      bodyGroup.add(new THREE.Mesh(new THREE.TubeGeometry(rCurve, 14, 0.032, 8, false), trimMat));
+      bodyGroup.add(new THREE.Mesh(new THREE.TubeGeometry(rCurve, 12, 0.034, 6, false), bareSteelMat));
     }
   } else if (id === 'viper') {
-    const wing = new THREE.Mesh(new THREE.BoxGeometry(2.08, 0.055, 0.36), carbonMat);
+    // Exposed twin-turbo hood vents & jagged steel splitter/wing
+    for (const sx of [-0.36, 0.36]) {
+      const turbo = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.13, 0.34, 10), chromeMat);
+      turbo.rotation.x = Math.PI / 2;
+      turbo.position.set(sx, 0.88, -1.28);
+      bodyGroup.add(turbo);
+    }
+    const wing = new THREE.Mesh(new THREE.BoxGeometry(2.14, 0.055, 0.36), bareSteelMat);
     wing.position.set(0, 1.18, 2.02);
-    wing.castShadow = true;
     bodyGroup.add(wing);
     for (const sx of [-0.58, 0.58]) {
-      const pylon = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.34, 0.2), trimMat);
+      const pylon = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.34, 0.2), rustPlateMat);
       pylon.position.set(sx, 1.0, 1.98);
       bodyGroup.add(pylon);
     }
   } else if (id === 'titan') {
-    // Sloped armored dozer wedge
-    const wedge = new THREE.Mesh(new THREE.BoxGeometry(2.34, 0.66, 0.44), trimMat);
+    // Sloped Furiosa-style spiked cowcatcher dozer wedge
+    const wedge = new THREE.Mesh(new THREE.BoxGeometry(2.42, 0.72, 0.46), rustPlateMat);
     wedge.position.set(0, 0.72, -halfL - 0.14);
     wedge.rotation.x = 0.48;
-    wedge.castShadow = true;
     bodyGroup.add(wedge);
     const hazard = new THREE.Mesh(
-      new THREE.PlaneGeometry(2.24, 0.14),
+      new THREE.PlaneGeometry(2.28, 0.15),
       new THREE.MeshStandardMaterial({ map: textures.hazardStripe, roughness: 0.65 })
     );
-    hazard.position.set(0, 0.78, -halfL - 0.34);
+    hazard.position.set(0, 0.78, -halfL - 0.36);
     hazard.rotation.x = -0.46;
     bodyGroup.add(hazard);
+    // Twin vertical chrome smokestack exhausts behind the cab with flame cones!
+    for (const sx of [-1.06, 1.06]) {
+      const stack = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.095, 1.85, 10), chromeMat);
+      stack.position.set(sx, 1.72, 0.52);
+      bodyGroup.add(stack);
+      const stackFlame = new THREE.Mesh(flameGeo, flameMat.clone());
+      stackFlame.scale.set(0.65, 0.65, 0.7);
+      stackFlame.rotation.x = -Math.PI / 2;
+      stackFlame.position.set(sx, 2.66, 0.52);
+      stackFlame.visible = false;
+      bodyGroup.add(stackFlame);
+      nitroFlames.push(stackFlame);
+      const shield = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.68, 2.2), bareSteelMat);
+      shield.position.set(sx * 1.12, 1.0, 1.1);
+      bodyGroup.add(shield);
+    }
   }
 
   // Roof-mounted tactical turret
@@ -385,15 +518,10 @@ export function buildVehicle(
     headlightCones.push(cone);
   }
 
-  const headlightLeft = new THREE.SpotLight(0xffe7c2, 0, 56, Math.PI / 5.4, 0.65, 1.6);
-  headlightLeft.position.set(-hlSpread, hlY, hlZ);
-  headlightLeft.target = headlightTarget;
-  bodyGroup.add(headlightLeft);
-
-  const headlightRight = new THREE.SpotLight(0xffe7c2, 0, 56, Math.PI / 5.4, 0.65, 1.6);
-  headlightRight.position.set(hlSpread, hlY, hlZ);
-  headlightRight.target = headlightTarget;
-  bodyGroup.add(headlightRight);
+  const headlightMain = new THREE.SpotLight(0xffe7c2, 0, 58, Math.PI / 4.2, 0.65, 1.5);
+  headlightMain.position.set(0, hlY + 0.08, hlZ);
+  headlightMain.target = headlightTarget;
+  bodyGroup.add(headlightMain);
 
   // Subtle realistic rear taillight clusters
   const brakeLights: THREE.Mesh[] = [];
@@ -412,21 +540,9 @@ export function buildVehicle(
     brakeLights.push(tl);
   }
 
-  // Dual stainless exhaust pipes + nitro flames
-  const nitroFlames: THREE.Mesh[] = [];
-  const flameGeo = new THREE.ConeGeometry(0.14, 1.5, 12);
-  flameGeo.rotateX(Math.PI / 2);
-  flameGeo.translate(0, 0, 0.75);
-  const flameMat = new THREE.MeshBasicMaterial({
-    color: 0x38bdf8,
-    transparent: true,
-    opacity: 0.88,
-    blending: THREE.AdditiveBlending,
-    depthWrite: false,
-  });
-
+  // Dual steel rear exhaust pipes + nitro flames
   for (const sx of [-0.46, 0.46]) {
-    const pipe = new THREE.Mesh(new THREE.CylinderGeometry(0.072, 0.078, 0.28, 12), chromeMat);
+    const pipe = new THREE.Mesh(new THREE.CylinderGeometry(0.072, 0.078, 0.28, 10), bareSteelMat);
     pipe.rotation.x = Math.PI / 2;
     pipe.position.set(sx, 0.44, halfL + 0.05);
     bodyGroup.add(pipe);
@@ -438,8 +554,8 @@ export function buildVehicle(
     nitroFlames.push(flame);
   }
 
-  // Muzzle flashes
-  const flashGeo = new THREE.SphereGeometry(0.22, 8, 6);
+  // Muzzle flashes (additive meshes only — zero PointLights!)
+  const flashGeo = new THREE.SphereGeometry(0.24, 8, 6);
   const flashMat = new THREE.MeshBasicMaterial({
     color: 0xffd27a,
     transparent: true,
@@ -463,23 +579,12 @@ export function buildVehicle(
   muzzleMeshTop.visible = false;
   bodyGroup.add(muzzleMeshTop);
 
-  const muzzleFlashLeft = new THREE.PointLight(0xffb84d, 0, 10);
-  muzzleFlashLeft.position.copy(muzzleMeshLeft.position);
-  bodyGroup.add(muzzleFlashLeft);
-
-  const muzzleFlashRight = new THREE.PointLight(0xffb84d, 0, 10);
-  muzzleFlashRight.position.copy(muzzleMeshRight.position);
-  bodyGroup.add(muzzleFlashRight);
-
-  const muzzleFlashTop = new THREE.PointLight(0xffb84d, 0, 12);
-  muzzleFlashTop.position.copy(muzzleMeshTop.position);
-  bodyGroup.add(muzzleFlashTop);
-
-  // Detailed LatheGeometry wheels with alloy spokes & brake calipers
+  // Detailed LatheGeometry wheels with Mad Max muscle rake stance & spiked steel hubs
   const wheels: THREE.Group[] = [];
   const frontWheels: THREE.Group[] = [];
   const wheelX = w * 0.49;
-  const rimCol = id === 'viper' ? 0xd8dce2 : 0x7a808a;
+  const rimCol = id === 'viper' ? 0xb5bbc2 : 0x5c6066;
+  const hubSpikeGeo = new THREE.ConeGeometry(0.052, 0.16, 6);
 
   for (const [wx, wz, isFront] of [
     [-wheelX, wheelZFront, true],
@@ -487,8 +592,16 @@ export function buildVehicle(
     [-wheelX, wheelZRear, false],
     [wheelX, wheelZRear, false],
   ] as [number, number, boolean][]) {
-    const wh = buildCarWheel(wheelR, wheelW, rimCol, true);
-    wh.position.set(wx, wheelR, wz);
+    const r = !isFront && id === 'interceptor' ? wheelR * 1.12 : wheelR;
+    const ww = !isFront && id === 'interceptor' ? wheelW * 1.15 : wheelW;
+    const wh = buildCarWheel(r, ww, rimCol, true);
+    wh.position.set(wx, r, wz);
+    // Outward-facing spiked steel wheel hub
+    const side = Math.sign(wx);
+    const hub = new THREE.Mesh(hubSpikeGeo, bareSteelMat);
+    hub.rotation.z = side > 0 ? -Math.PI / 2 : Math.PI / 2;
+    hub.position.x = side * (ww * 0.52 + 0.05);
+    wh.add(hub);
     root.add(wh);
     wheels.push(wh);
     if (isFront) frontWheels.push(wh);
@@ -509,7 +622,7 @@ export function buildVehicle(
   root.add(shadowPlane);
 
   // Subtle rear license plate + Dead Space-style diegetic armor integrity bar
-  const plateMat = new THREE.MeshStandardMaterial({ color: 0xd6d1c4, roughness: 0.55, metalness: 0.35 });
+  const plateMat = new THREE.MeshStandardMaterial({ color: 0xc9b99b, roughness: 0.65, metalness: 0.35 });
   const plate = new THREE.Mesh(new THREE.PlaneGeometry(0.42, 0.16), plateMat);
   plate.position.set(0, tlY - 0.16, tlZ + 0.032);
   bodyGroup.add(plate);
@@ -523,9 +636,7 @@ export function buildVehicle(
   bodyGroup.add(armorBarFill);
 
   const setHeadlightsEnabled = (enabled: boolean, strength = 1.0) => {
-    const targetI = enabled ? 16 * strength : 0;
-    headlightLeft.intensity = targetI;
-    headlightRight.intensity = targetI;
+    headlightMain.intensity = enabled ? 28 * strength : 0;
     for (const cone of headlightCones) cone.visible = enabled;
     for (const lens of headlightLenses) {
       (lens.material as THREE.MeshBasicMaterial).color.setHex(enabled ? 0xfff0cc : 0x3b3d42);
@@ -553,14 +664,11 @@ export function buildVehicle(
     frontWheels,
     nitroFlames,
     brakeLights,
-    headlightLeft,
-    headlightRight,
+    headlightMain,
     headlightTarget,
     headlightCones,
     headlightLenses,
-    muzzleFlashLeft,
-    muzzleFlashRight,
-    muzzleFlashTop,
+    supercharger,
     muzzleMeshLeft,
     muzzleMeshRight,
     muzzleMeshTop,

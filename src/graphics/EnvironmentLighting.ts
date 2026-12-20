@@ -36,7 +36,7 @@ const SKY_FRAG = /* glsl */ `
   float fbm(vec2 p) {
     float v = 0.0;
     float a = 0.5;
-    for (int i = 0; i < 4; i++) {
+    for (int i = 0; i < 3; i++) {
       v += a * noise(p);
       p = p * 2.04 + vec2(3.1, 1.7);
       a *= 0.5;
@@ -62,17 +62,16 @@ const SKY_FRAG = /* glsl */ `
     col += uSunColor * pow(sunAmt, 12.0) * 0.24;
     col += uSunColor * pow(sunAmt, 140.0) * 0.62;
 
-    // Layered procedural FBM clouds above the horizon
+    // Single-pass procedural FBM desert haze clouds above horizon
     if (h > 0.015) {
       vec2 cuv = dir.xz / (h + 0.18) * 1.15;
       float c1 = fbm(cuv);
-      float c2 = fbm(cuv * 2.1 + vec2(4.2, -2.5));
-      float cloudMask = smoothstep(0.42, 0.78, c1 * 0.7 + c2 * 0.3);
+      float cloudMask = smoothstep(0.42, 0.78, c1);
       float horizonFade = smoothstep(0.015, 0.16, h);
       vec3 cloudDark = mix(uTopColor * 0.68, uHorizonColor * 0.55, 0.4);
       vec3 cloudLit = mix(uHorizonColor, uSunColor, 0.28 + pow(sunAmt, 5.0) * 0.45);
-      vec3 cloudCol = mix(cloudDark, cloudLit, smoothstep(0.32, 0.85, c2 + pow(sunAmt, 3.0) * 0.35));
-      col = mix(col, cloudCol, cloudMask * horizonFade * 0.68);
+      vec3 cloudCol = mix(cloudDark, cloudLit, smoothstep(0.32, 0.85, c1 + pow(sunAmt, 3.0) * 0.35));
+      col = mix(col, cloudCol, cloudMask * horizonFade * 0.64);
     }
 
     // Subtle atmospheric horizon haze band
@@ -128,19 +127,19 @@ export class EnvironmentLighting {
         uLightning: { value: 0 },
       },
     });
-    this.skyMesh = new THREE.Mesh(new THREE.SphereGeometry(280, 32, 20), this.skyMaterial);
+    this.skyMesh = new THREE.Mesh(new THREE.SphereGeometry(280, 24, 16), this.skyMaterial);
     this.skyMesh.renderOrder = -10;
     this.scene.add(this.skyMesh);
 
-    // Directional key light with stable shadow frustum centered on player at z = 0
+    // Directional key light with tight fast shadow frustum centered around player
     this.sunLight = new THREE.DirectionalLight(initial.sunColor, initial.sunIntensity);
     this.sunLight.position.set(...initial.sunDir);
-    this.sunLight.castShadow = true;
-    const shadowSize = quality === 'ULTRA' ? 2048 : quality === 'HIGH' ? 1024 : 512;
+    this.sunLight.castShadow = quality !== 'PERFORMANCE';
+    const shadowSize = quality === 'ULTRA' ? 1024 : 512;
     this.sunLight.shadow.mapSize.set(shadowSize, shadowSize);
     this.sunLight.shadow.camera.near = 1;
-    this.sunLight.shadow.camera.far = 160;
-    const frust = 34;
+    this.sunLight.shadow.camera.far = 140;
+    const frust = 22;
     this.sunLight.shadow.camera.left = -frust;
     this.sunLight.shadow.camera.right = frust;
     this.sunLight.shadow.camera.top = frust;
@@ -149,7 +148,7 @@ export class EnvironmentLighting {
     this.sunLight.shadow.normalBias = 0.03;
     this.scene.add(this.sunLight);
     this.scene.add(this.sunLight.target);
-    this.sunLight.target.position.set(0, 0, -18);
+    this.sunLight.target.position.set(0, 0, -14);
 
     // Hemisphere sky/ground fill
     this.hemiLight = new THREE.HemisphereLight(initial.hemiSky, initial.hemiGround, initial.hemiIntensity);
@@ -165,13 +164,13 @@ export class EnvironmentLighting {
     this.pmrem.compileEquirectangularShader();
     this.envScene = new THREE.Scene();
     this.envSkyMat = this.skyMaterial.clone();
-    this.envScene.add(new THREE.Mesh(new THREE.SphereGeometry(20, 16, 12), this.envSkyMat));
+    this.envScene.add(new THREE.Mesh(new THREE.SphereGeometry(20, 14, 10), this.envSkyMat));
 
     this.bakeEnvironment(initial, 0);
   }
 
   setQuality(quality: QualityPreset): void {
-    const size = quality === 'ULTRA' ? 2048 : quality === 'HIGH' ? 1024 : 512;
+    const size = quality === 'ULTRA' ? 1024 : 512;
     if (this.sunLight.shadow.mapSize.x !== size) {
       this.sunLight.shadow.mapSize.set(size, size);
       this.sunLight.shadow.map?.dispose();

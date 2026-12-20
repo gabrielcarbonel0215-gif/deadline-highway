@@ -69,6 +69,7 @@ export interface HudSnapshot {
   nitroCap: number;
   nitroActive: boolean;
   stability: number;
+  damageFlash: number;
   magAmmo: number;
   magSize: number;
   reserveAmmo: number;
@@ -131,9 +132,12 @@ export class GameEngine {
   private fps = 60;
   private fpsFrames = 0;
   private fpsAccum = 0;
+  private lowFpsWindows = 0;
   private garageOrbitAngle = 2.45;
   private wasNitroActive = false;
   private lastBrake = false;
+  private camPosTarget = new THREE.Vector3();
+  private camLookTarget = new THREE.Vector3();
   private onHudUpdate?: (snap: HudSnapshot) => void;
   private onStateChange?: (state: GameState) => void;
   private hudEmitAccum = 0;
@@ -291,6 +295,11 @@ export class GameEngine {
       roll: 0,
       rollVel: 0,
       pitch: 0,
+      yaw: 0,
+      yawVel: 0,
+      driftAngle: 0,
+      suspY: 0,
+      suspVel: 0,
       steerAngle: 0,
       stability: 0,
       rolloverTimer: 0,
@@ -413,6 +422,8 @@ export class GameEngine {
     this.lastBrake = false;
 
     this.vehicleRig.root.position.set(0, 0, 0);
+    this.vehicleRig.root.rotation.set(0, 0, 0);
+    this.vehicleRig.bodyGroup.position.y = 0;
     this.vehicleRig.bodyGroup.rotation.set(0, 0, 0);
     this.vehicleRig.setHeadlightsEnabled(startIdx >= 1, startIdx === 2 ? 1.2 : 0.95);
     this.vehicleRig.setArmorVisual(1, false);
@@ -444,6 +455,8 @@ export class GameEngine {
     this.currentBiome = BIOMES[startIdx];
     this.player = this.createFreshPlayerState();
     this.vehicleRig.root.position.set(0, 0, 0);
+    this.vehicleRig.root.rotation.set(0, 0, 0);
+    this.vehicleRig.bodyGroup.position.y = 0;
     this.vehicleRig.bodyGroup.rotation.set(0, 0, 0);
     this.vehicleRig.setHeadlightsEnabled(startIdx >= 1, startIdx === 2 ? 1.2 : 0.95);
     this.vehicleRig.setArmorVisual(1, false);
@@ -910,6 +923,8 @@ export class GameEngine {
 
   private updateVehicleVisuals(dt: number): void {
     this.vehicleRig.root.position.x = this.player.x;
+    this.vehicleRig.root.rotation.y = this.player.yaw;
+    this.vehicleRig.bodyGroup.position.y = this.player.suspY;
     this.vehicleRig.bodyGroup.rotation.z = this.player.roll;
     this.vehicleRig.bodyGroup.rotation.x = this.player.pitch;
 
@@ -920,10 +935,18 @@ export class GameEngine {
       wh.rotation.x -= wheelSpin;
     }
     for (const fw of this.vehicleRig.frontWheels) {
-      fw.rotation.y = -this.player.steerAngle;
+      fw.rotation.y = -this.player.steerAngle * 0.85 - this.player.yaw * 0.55;
     }
 
-    // Nitro exhaust flames
+    // Subtle Mad Max V8 supercharger engine rev vibration & nitro throttle kick
+    if (this.vehicleRig.supercharger) {
+      const vibFreq = this.player.nitroActive ? 68 : 34;
+      const vibAmp = this.player.nitroActive ? 0.014 : 0.005;
+      this.vehicleRig.supercharger.position.y = 1.04 + Math.sin(this.time * vibFreq) * vibAmp;
+      this.vehicleRig.supercharger.rotation.x = this.player.nitroActive ? -0.04 : 0;
+    }
+
+    // Nitro exhaust flames (rear + side zoomies + titan smokestacks)
     for (const flame of this.vehicleRig.nitroFlames) {
       flame.visible = this.player.nitroActive && this.state === 'PLAYING';
       if (flame.visible) {
@@ -931,17 +954,14 @@ export class GameEngine {
       }
     }
 
-    // Muzzle flashes
+    // Muzzle flashes (additive meshes only — zero PointLights)
     this.muzzleTimerLeft = Math.max(0, this.muzzleTimerLeft - dt);
     this.muzzleTimerRight = Math.max(0, this.muzzleTimerRight - dt);
     this.muzzleTimerTop = Math.max(0, this.muzzleTimerTop - dt);
 
     this.vehicleRig.muzzleMeshLeft.visible = this.muzzleTimerLeft > 0;
-    this.vehicleRig.muzzleFlashLeft.intensity = this.muzzleTimerLeft > 0 ? 18 : 0;
     this.vehicleRig.muzzleMeshRight.visible = this.muzzleTimerRight > 0;
-    this.vehicleRig.muzzleFlashRight.intensity = this.muzzleTimerRight > 0 ? 18 : 0;
     this.vehicleRig.muzzleMeshTop.visible = this.muzzleTimerTop > 0;
-    this.vehicleRig.muzzleFlashTop.intensity = this.muzzleTimerTop > 0 ? 22 : 0;
 
     // Dead Space-style diegetic rear armor bar & brake lights
     this.vehicleRig.setArmorVisual(
@@ -956,26 +976,32 @@ export class GameEngine {
     const sy = (Math.random() - 0.5) * this.shakeIntensity * 0.45;
 
     if (this.state === 'MENU') {
-      // Dramatic live 3D garage orbit on the rain-slick sunset highway
+      // Dramatic live 3D garage orbit showcasing the Mad Max Pursuit Special
       this.garageOrbitAngle += dt * 0.22;
       const dist = 6.9;
-      const targetX = Math.sin(this.garageOrbitAngle) * dist;
-      const targetZ = Math.cos(this.garageOrbitAngle) * dist * 0.92;
-      this.camera.position.lerp(new THREE.Vector3(targetX, 2.55, targetZ), Math.min(1, dt * 3.5));
-      this.camera.lookAt(0, 1.05, -0.4);
+      this.camPosTarget.set(
+        Math.sin(this.garageOrbitAngle) * dist,
+        2.5,
+        Math.cos(this.garageOrbitAngle) * dist * 0.92
+      );
+      this.camera.position.lerp(this.camPosTarget, Math.min(1, dt * 3.5));
+      this.camLookTarget.set(0, 1.05, -0.4);
+      this.camera.lookAt(this.camLookTarget);
       this.camera.fov += (52 - this.camera.fov) * Math.min(1, dt * 4);
       this.camera.updateProjectionMatrix();
       return;
     }
 
-    // Dynamic chase camera with subtle lateral lag + rollover tilt + nitro FOV surge
-    const camX = this.player.x * 0.78 + sx;
-    const camY = 3.55 + (this.player.nitroActive ? -0.25 : 0) + sy;
+    // Dynamic chase camera with lateral drift swing, look-ahead & subtle banking
+    const camX = this.player.x * 0.72 - this.player.yaw * 3.6 + sx;
+    const camY = 3.55 + (this.player.nitroActive ? -0.25 : 0) + this.player.suspY * 0.5 + sy;
     const camZ = 8.4 + (this.player.nitroActive ? 1.1 : 0);
 
-    this.camera.position.lerp(new THREE.Vector3(camX, camY, camZ), Math.min(1, dt * 10));
-    this.camera.lookAt(this.player.x * 0.92, 1.25, -14);
-    this.camera.rotation.z = this.player.roll * 0.24;
+    this.camPosTarget.set(camX, camY, camZ);
+    this.camera.position.lerp(this.camPosTarget, Math.min(1, dt * 10));
+    this.camLookTarget.set(this.player.x * 0.9 + this.player.vx * 0.11, 1.25, -14);
+    this.camera.lookAt(this.camLookTarget);
+    this.camera.rotation.z = this.player.roll * 0.18 - this.player.yaw * 0.22;
 
     const targetFov = this.player.nitroActive ? 74 : 60 + Math.min(8, (this.player.speed - 32) * 0.35);
     this.camera.fov += (targetFov - this.camera.fov) * Math.min(1, dt * 6);
@@ -1010,6 +1036,7 @@ export class GameEngine {
       nitroCap: this.player.nitroCap,
       nitroActive: this.player.nitroActive,
       stability: this.player.stability,
+      damageFlash: this.player.damageFlash,
       magAmmo: this.player.magAmmo,
       magSize: this.player.magSize,
       reserveAmmo: this.player.ammo,
@@ -1038,6 +1065,15 @@ export class GameEngine {
       this.fps = Math.round(this.fpsFrames / this.fpsAccum);
       this.fpsFrames = 0;
       this.fpsAccum = 0;
+      if (this.state === 'PLAYING' && this.fps < 36) {
+        this.lowFpsWindows++;
+        if (this.lowFpsWindows >= 6) {
+          this.lowFpsWindows = 0;
+          this.postFX.stepDownResolution();
+        }
+      } else {
+        this.lowFpsWindows = 0;
+      }
     }
 
     if (this.state === 'PLAYING') {
@@ -1054,6 +1090,13 @@ export class GameEngine {
         this.derivedStats.length * 0.36,
         this.currentBiome.roadWetness
       );
+      this.particles.emitDriftDust(
+        this.player.x,
+        this.derivedStats.width * 0.5,
+        this.derivedStats.length * 0.36,
+        this.player.driftAngle,
+        this.currentBiome.roadWetness
+      );
       this.particles.update(
         rawDt,
         this.player.speed,
@@ -1067,11 +1110,11 @@ export class GameEngine {
         true
       );
     } else if (this.state === 'MENU') {
-      // Showcase backdrop using active biome (daylight by default, or ?debugBiome override)
+      // Showcase backdrop using active biome (wasteland daylight by default, or ?debugBiome override)
       this.highway.update(
         rawDt,
         6.5,
-        this.debugBiomeOverride !== null ? this.currentBiome.roadWetness : 0.24,
+        this.debugBiomeOverride !== null ? this.currentBiome.roadWetness : 0.08,
         this.debugBiomeOverride !== null ? this.currentBiome.streetLightIntensity : 0.0,
         this.time
       );
@@ -1079,7 +1122,7 @@ export class GameEngine {
         rawDt,
         6.5,
         this.debugBiomeOverride !== null ? this.currentBiome.rainIntensity : 0.0,
-        0.15
+        0.28
       );
       this.updateVehicleVisuals(rawDt);
       this.audio.updateAmbient(0.08, false, 0.0, false);

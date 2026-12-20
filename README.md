@@ -4,11 +4,17 @@ Sucesor espiritual moderno de *Zombie Highway* construido en **WebGL2 PBR (Three
 
 ![Icono Deadline Highway](public/icon-512.png)
 
+## Novedades v1.3.0 (Mad Max, Conducción Dinámica y Optimización 60 FPS)
+
+- **Optimización Android (adiós al lag)**: El preset `HIGH` por defecto ahora renderiza directo con MSAA hardware y DPR nativo (`≤ 1.85`), sin `EffectComposer` ni bloom pesado (`ULTRA` usa bloom a media resolución + CAS + MSAA 2x). Se eliminaron todas las `PointLight` dinámicas de farolas, obstáculos y fogonazos (reemplazadas por halos aditivos y un solo foco `SpotLight` frontal), reduciendo drásticamente las recompilaciones de shaders; `SEGMENT_COUNT` bajó de `10` a `8`, el cielo FBM pasó a 3 octavas, el shadow map a `512` con frustum ajustado (`±22`) y se añadió salvaguarda adaptativa de DPR (`< 36 FPS`).
+- **Manejo Dinámico (cero desplazamiento lateral rígido)**: Física con **`yaw` de dirección y sobreviraje/derrape (`driftAngle`)**, balanceo lateral de suspensión, **oscilación vertical por baches (`suspY`)**, sacudida física al impactar, mordida progresiva en el volante y cámara dinámica con contragiro, anticipación de mirada y nube de polvo ocre al derrapar.
+- **Rediseño Mad Max**: *V8 Interceptor* ("Pursuit Special") en acero desgastado con **sobrealimentador cromado Weiand V8** (3 válvulas rojas + poleas y correa con vibración del motor), **ariete frontal con púas**, **4 escapes laterales *zoomie*** con llamas nitro, **doble tanque cilíndrico trasero**, postura *muscle rake*, bujes con púas y mejoras para *Nomad 4x4*, *Viper GT-X* y *Titan War-Rig*. Bioma 0 transformado en **Autopista del Yermo** con agujas de roca arenisca, terreno terracota y letreros oxidados (`SECTOR 09 · CIUDADELA` / `RUTA 66 · EL YERMO`).
+
 ## Novedades v1.2.0 (Nitidez PC, Lluvia Realista y Sistema de Reparación)
 
 - **Resolución Nativa & Nitidez AMD FidelityFX CAS**: Sincronización real de `devicePixelRatio` en `EffectComposer`, render target WebGL2 `HalfFloatType` con **MSAA 4x** (capado de forma segura al soporte del dispositivo), anisotropía **16x** y pase de nitidez adaptativa CAS + etalonaje fílmico (*split-tone*).
 - **Atmósfera y Detalle Estilo PC (*Days Gone / GTA IV-V / Dead Space*)**: Sombras de oclusión ambiental (AO) bajo el vehículo, obstáculos y zombis; pinos del noroeste del Pacífico; postes eléctricos con cables catenarios continuos; ojos de gato reflectantes ámbar; matrícula trasera y **barra de armadura diegética** integrada en la trasera del vehículo; señalización vial con retroiluminación sutil legible en tormenta.
-- **Lluvia Realista**: Se sustituyeron los trazos azules gruesos por **550 cintas translúcidas plateadas instanciadas**, anillos finos de salpicadura en el asfalto mojado, rocío tras los neumáticos traseros y gotas sutiles en los bordes de la lente.
+- **Lluvia Realista**: Se sustituyeron los trazos azules gruesos por **cintas translúcidas plateadas instanciadas**, anillos finos de salpicadura en el asfalto mojado, rocío tras los neumáticos traseros y gotas sutiles en los bordes de la lente.
 - **Sistema de Reparación y Balance de Daño**: Mayor armadura base (`180–360 HP`), menor DPS de zombis aferrados, mitigación de daño en roces laterales (*glancing hits*), aparición frecuente de **botiquines de reparación (`repair_kit`)** en carriles seguros y botón activo **`+ REPARAR (N)`** / tecla **`R`** (usa kits o 40 de chatarra de emergencia) con SFX mecánico y chispas verdes.
 
 ## Novedades v1.1.0 (Edición 2026)
@@ -18,12 +24,12 @@ Sucesor espiritual moderno de *Zombie Highway* construido en **WebGL2 PBR (Three
 - **Física Lógica de Zombis**: Aparición lejana en arcenes o tras vehículos abandonados (`z ≤ -96 m`), carrera diagonal real, atropello frontal (*Roadkill*), agazapamiento de anticipación, salto parabólico con coherencia estricta de lado, esquive real al girar y anclaje directo al chasis (*bodyGroup*) para rodar con el auto.
 - **4 Vehículos esculpidos con mejoras**: *V8 Interceptor*, *Nomad 4x4*, *Viper GT-X* y *Titan War-Rig*.
 - **5 Armas tácticas con mejoras**: *M9 Táctica*, *M870 Combate*, *Vector-X SMG*, *Magnum .50 AP* y *Arc-Railgun 2026* (pulso EMP).
-- **4 Biomas progresivos**: *Autopista Abandonada*, *Tormenta Costera*, *Zona de Cuarentena* y *Amanecer de Sangre*.
+- **4 Biomas progresivos**: *Autopista del Yermo*, *Tormenta Costera*, *Zona de Cuarentena* y *Amanecer de Sangre*.
 - **Audio Procedural Web Audio** + controles duales (**Táctil** y **Giroscopio** con calibración y háptica) + idioma ES/EN.
 
 ## Instalación del APK en Android
 
-1. Descarga `DeadlineHighway-v1.2.0.apk` desde **Google Drive** (enlazado en la sección **Releases** de este repositorio).
+1. Descarga `DeadlineHighway-v1.3.0.apk` desde **Google Drive** (enlazado en la sección **Releases** de este repositorio).
 2. En tu teléfono Android, abre el archivo descargado.
 3. Si el sistema lo solicita, permite **"Instalar aplicaciones desconocidas"** para tu navegador o gestor de archivos.
 4. Instala y abre **Deadline Highway**. El juego funciona 100% offline en orientación horizontal (landscape).

@@ -263,6 +263,11 @@ export interface PlayerState {
   roll: number;             // radians
   rollVel: number;
   pitch: number;            // radians
+  yaw: number;              // radians (dynamic steering & oversteer drift heading)
+  yawVel: number;
+  driftAngle: number;       // 0..1 intensity of lateral slip/drift
+  suspY: number;            // suspension heave offset (meters)
+  suspVel: number;
   steerAngle: number;       // visual wheel angle
   stability: number;        // -1 (left rollover) to +1 (right rollover)
   rolloverTimer: number;    // seconds spent at |stability| >= 0.98

@@ -536,6 +536,14 @@ input[type="range"] {
   position: relative;
 }
 
+.hud-fx-overlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  transition: box-shadow 0.08s linear, background 0.08s linear;
+}
+
 .hud-top {
   position: absolute;
   top: max(12px, env(safe-area-inset-top));

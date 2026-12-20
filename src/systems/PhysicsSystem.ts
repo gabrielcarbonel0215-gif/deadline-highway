@@ -165,13 +165,31 @@ export function stepPlayerPhysics(
     player.rolloverTimer = Math.max(0, player.rolloverTimer - dt * 1.8);
   }
 
-  // Visual suspension roll & pitch
-  const targetRoll = -player.stability * 0.42 - input.steer * 0.08 + (player.vx / 14) * 0.06;
-  const springK = 36;
-  const damping = 7.5;
+  // Visual suspension roll, yaw (steering + oversteer drift), pitch & road-bump heave
+  const targetRoll = -player.stability * 0.42 + input.steer * 0.11 + (player.vx / 13) * 0.08;
+  const springK = 34;
+  const damping = 6.8;
   const rollAccel = (targetRoll - player.roll) * springK - player.rollVel * damping;
   player.rollVel += rollAccel * dt;
   player.roll = clamp(player.roll + player.rollVel * dt, -0.78, 0.78);
+
+  const targetYaw = clamp(
+    -input.steer * 0.14 - (player.vx / Math.max(18, player.speed)) * 0.62,
+    -0.28,
+    0.28
+  );
+  const yawAccel = (targetYaw - player.yaw) * 44 - player.yawVel * 8.2;
+  player.yawVel += yawAccel * dt;
+  player.yaw = clamp(player.yaw + player.yawVel * dt, -0.34, 0.34);
+  player.driftAngle = clamp(Math.abs(player.vx) / 10.5, 0, 1);
+
+  const speedScale = clamp(player.speed / 35, 0.2, 1.3);
+  const roadBump =
+    (Math.sin(player.distance * 0.42) * 0.014 + Math.sin(player.distance * 1.15) * 0.008) *
+    speedScale;
+  const suspAccel = (roadBump - player.suspY) * 72 - player.suspVel * 10.5;
+  player.suspVel += suspAccel * dt;
+  player.suspY = clamp(player.suspY + player.suspVel * dt, -0.12, 0.14);
 
   const targetPitch = player.nitroActive ? -0.055 : input.brake ? 0.05 : -weights.hoodWeight * 0.02;
   player.pitch += (targetPitch - player.pitch) * clamp(7 * dt, 0, 1);
@@ -287,6 +305,8 @@ export function evaluateObstacleCollisions(
         ? (obs.type === 'bus' ? 16 : 12)
         : (obs.type === 'bus' ? 44 : obs.type === 'barricade' ? 24 : 32);
       const damage = Math.round(baseDmg * speedFactor / (0.88 + stats.ramPower * 0.28));
+      player.suspVel -= 1.4;
+      player.yawVel += (dx > 0 ? 1 : -1) * 1.8;
       if (isGlancing) {
         // Gentle deflection nudge away from the clipped edge
         player.vx += (dx > 0 ? -1 : 1) * 4.2;

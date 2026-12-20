@@ -150,9 +150,10 @@ export class InputManager {
       steerTarget = this.touchSteer;
     }
 
-    // Smooth steering response
-    this.currentSteer += (steerTarget - this.currentSteer) * 0.28;
-    if (Math.abs(this.currentSteer) < 0.01) this.currentSteer = 0;
+    // Progressive bite smoothing so quick taps feel organic instead of snappy jumps
+    const rate = steerTarget === 0 ? 0.22 : 0.19;
+    this.currentSteer += (steerTarget - this.currentSteer) * rate;
+    if (Math.abs(this.currentSteer) < 0.008) this.currentSteer = 0;
 
     return {
       steer: this.currentSteer,
