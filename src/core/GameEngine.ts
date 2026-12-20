@@ -26,6 +26,7 @@ import type {
 import { ParticleSystem } from '../entities/ParticleSystem';
 import { buildVehicle, type VehicleRig } from '../entities/VehicleBuilder';
 import { animateZombieRig, buildZombieRig, prewarmZombieCache, type ZombieRig } from '../entities/ZombieBuilder';
+import { loadVehicleGLB } from '../graphics/AssetLoader';
 import { EnvironmentLighting } from '../graphics/EnvironmentLighting';
 import { PostFX } from '../graphics/PostFX';
 import { createProceduralTextures, type ProceduralTextureLibrary } from '../graphics/ProceduralTextures';
@@ -210,6 +211,7 @@ export class GameEngine {
     this.derivedStats = this.computeCurrentVehicleStats();
     this.vehicleRig = buildVehicle(this.currentVehicleId, this.textures);
     this.scene.add(this.vehicleRig.root);
+    this.attachVehicleGLB(this.currentVehicleId);
 
     // Prewarm sculpted zombie caches & compile ALL obstacle/zombie shaders upfront (zero boot/spawn lag!)
     prewarmZombieCache(this.textures);
@@ -422,6 +424,23 @@ export class GameEngine {
     return true;
   }
 
+  private attachVehicleGLB(id: VehicleId): void {
+    const targetRig = this.vehicleRig;
+    void loadVehicleGLB(id, this.derivedStats.length).then((asset) => {
+      if (!asset || this.vehicleRig !== targetRig || this.currentVehicleId !== id) return;
+      const clone = asset.scene.clone(true);
+      clone.name = 'external_vehicle_glb';
+      // Ground model cleanly beneath chassisPivot roll-center so tires sit flush on asphalt
+      clone.position.y -= targetRig.rollCenterY;
+      // Hide primitive procedural meshes while keeping companion, flames, muzzle flashes & lights
+      for (const child of targetRig.bodyGroup.children) {
+        if (child === targetRig.companion.root) continue;
+        child.visible = false;
+      }
+      targetRig.chassisPivot.add(clone);
+    });
+  }
+
   refreshVehicleVisual(): void {
     const nextId = this.progression.getData().selectedVehicle;
     this.derivedStats = this.computeCurrentVehicleStats();
@@ -431,6 +450,7 @@ export class GameEngine {
       this.currentVehicleId = nextId;
       this.vehicleRig = buildVehicle(nextId, this.textures);
       this.scene.add(this.vehicleRig.root);
+      this.attachVehicleGLB(nextId);
     }
   }
 
