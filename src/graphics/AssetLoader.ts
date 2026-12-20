@@ -97,6 +97,29 @@ export function getCachedZombieGLB(archetype: ZombieArchetype): LoadedModelAsset
   return zombieCache.get(archetype) ?? null;
 }
 
+const obstacleCache = new Map<string, LoadedModelAsset | null>();
+
+export async function loadObstacleGLB(
+  name: string,
+  targetLength?: number,
+  targetHeight?: number
+): Promise<LoadedModelAsset | null> {
+  if (obstacleCache.has(name)) return obstacleCache.get(name) ?? null;
+  const gltf = await tryLoadGLB(`./models/obstacles/${name}.glb`);
+  if (!gltf) {
+    obstacleCache.set(name, null);
+    return null;
+  }
+  normalizeModel(gltf.scene, targetLength, targetHeight);
+  const asset: LoadedModelAsset = { scene: gltf.scene, animations: gltf.animations };
+  obstacleCache.set(name, asset);
+  return asset;
+}
+
+export function getCachedObstacleGLB(name: string): LoadedModelAsset | null {
+  return obstacleCache.get(name) ?? null;
+}
+
 /**
  * Preloads any available GLB assets without blocking startup or throwing on missing files.
  */
@@ -108,5 +131,7 @@ export async function preloadOptionalGLBAssets(vehicleId: VehicleId): Promise<vo
     loadZombieGLB('leaper'),
     loadZombieGLB('volatile'),
     loadZombieGLB('riot'),
+    loadObstacleGLB('civilian_cars', 4.6),
+    loadObstacleGLB('beans_can', undefined, 0.95),
   ]);
 }

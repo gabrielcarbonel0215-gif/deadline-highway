@@ -26,7 +26,7 @@ import type {
 import { ParticleSystem } from '../entities/ParticleSystem';
 import { buildVehicle, type VehicleRig } from '../entities/VehicleBuilder';
 import { animateZombieRig, buildZombieRig, prewarmZombieCache, type ZombieRig } from '../entities/ZombieBuilder';
-import { loadVehicleGLB } from '../graphics/AssetLoader';
+import { getCachedZombieGLB, loadVehicleGLB, preloadOptionalGLBAssets } from '../graphics/AssetLoader';
 import { EnvironmentLighting } from '../graphics/EnvironmentLighting';
 import { PostFX } from '../graphics/PostFX';
 import { createProceduralTextures, type ProceduralTextureLibrary } from '../graphics/ProceduralTextures';
@@ -212,6 +212,7 @@ export class GameEngine {
     this.vehicleRig = buildVehicle(this.currentVehicleId, this.textures);
     this.scene.add(this.vehicleRig.root);
     this.attachVehicleGLB(this.currentVehicleId);
+    void preloadOptionalGLBAssets(this.currentVehicleId);
 
     // Prewarm sculpted zombie caches & compile ALL obstacle/zombie shaders upfront (zero boot/spawn lag!)
     prewarmZombieCache(this.textures);
@@ -622,6 +623,13 @@ export class GameEngine {
       obstacles: this.obstacles.getActiveData(),
     });
     const rig = buildZombieRig(archetype, this.textures);
+    const glbZombie = getCachedZombieGLB(archetype);
+    if (glbZombie) {
+      rig.pelvis.visible = false;
+      const clone = glbZombie.scene.clone(true);
+      clone.name = 'external_zombie_glb';
+      rig.root.add(clone);
+    }
     rig.root.position.set(data.x, data.y, data.z);
     this.scene.add(rig.root);
     this.zombies.push({ data, rig });
