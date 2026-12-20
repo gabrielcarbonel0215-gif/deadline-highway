@@ -1,0 +1,178 @@
+import { describe, expect, it } from 'vitest';
+import { VEHICLES, ZOMBIES } from '../core/Constants';
+import type { ObstacleData, PlayerState, ZombieData } from '../core/Types';
+import {
+  computeZombieWeights,
+  deriveVehicleStats,
+  evaluateObstacleCollisions,
+  stepPlayerPhysics,
+} from '../systems/PhysicsSystem';
+
+function makePlayer(): PlayerState {
+  const stats = deriveVehicleStats(VEHICLES.interceptor, {
+    armor: 1,
+    engine: 1,
+    handling: 1,
+    nitro: 1,
+  });
+  return {
+    x: 0,
+    vx: 0,
+    speed: 36,
+    targetSpeed: 40,
+    roll: 0,
+    rollVel: 0,
+    pitch: 0,
+    steerAngle: 0,
+    stability: 0,
+    rolloverTimer: 0,
+    armor: stats.maxArmor,
+    maxArmor: stats.maxArmor,
+    nitro: stats.nitroCap,
+    nitroCap: stats.nitroCap,
+    nitroActive: false,
+    ammo: 140,
+    magAmmo: 15,
+    magSize: 15,
+    reloading: false,
+    reloadTimer: 0,
+    fireCooldown: 0,
+    invulnTimer: 0,
+    hitstopTimer: 0,
+    damageFlash: 0,
+    combo: 0,
+    comboTimer: 0,
+    distance: 0,
+    score: 0,
+    scrapEarned: 0,
+    kills: 0,
+    scrapeKills: 0,
+    nearMisses: 0,
+    suppliesCollected: 0,
+    maxCombo: 0,
+    maxSpeedKmh: 0,
+    leftWeight: 0,
+    rightWeight: 0,
+    hoodWeight: 0,
+    clingingCount: 0,
+  };
+}
+
+function makeZombie(id: number, archetype: ZombieData['archetype'], side: ZombieData['side']): ZombieData {
+  return {
+    id,
+    archetype,
+    state: 'CLINGING',
+    side,
+    slot: 0,
+    x: side === 'left' ? -1.2 : 1.2,
+    y: 0.1,
+    z: 0,
+    vx: 0,
+    vy: 0,
+    vz: 0,
+    hp: ZOMBIES[archetype].hp,
+    maxHp: ZOMBIES[archetype].hp,
+    weight: ZOMBIES[archetype].weight,
+    stunTimer: 0,
+    hitFlash: 0,
+    animPhase: 0,
+    clingTime: 0,
+    active: true,
+  };
+}
+
+describe('PhysicsSystem', () => {
+  const stats = deriveVehicleStats(VEHICLES.interceptor, {
+    armor: 1,
+    engine: 1,
+    handling: 1,
+    nitro: 1,
+  });
+
+  it('weights Brutes much heavier than Runners for rollover torque', () => {
+    const runnerWeights = computeZombieWeights([makeZombie(1, 'runner', 'right')]);
+    const bruteWeights = computeZombieWeights([makeZombie(2, 'brute', 'right')]);
+    expect(bruteWeights.rightWeight).toBeGreaterThan(runnerWeights.rightWeight * 2);
+  });
+
+  it('triggers rollover fatal state when heavy asymmetric load persists', () => {
+    const player = makePlayer();
+    const heavyRight = [
+      makeZombie(1, 'brute', 'right'),
+      makeZombie(2, 'brute', 'right'),
+      makeZombie(3, 'riot', 'right'),
+    ];
+    let flipped = false;
+    for (let i = 0; i < 180; i++) {
+      if (
+        stepPlayerPhysics(
+          player,
+          heavyRight,
+          { steer: 0, nitro: false, brake: false, biomeSpeedMult: 1, stats },
+          1 / 60
+        )
+      ) {
+        flipped = true;
+        break;
+      }
+    }
+    expect(flipped).toBe(true);
+    expect(player.stability).toBeGreaterThan(0.95);
+  });
+
+  it('scrapes clinging zombies when brushing obstacle Scrape Zone without crashing', () => {
+    const player = makePlayer();
+    const rightZ = makeZombie(10, 'runner', 'right');
+    const obstacle: ObstacleData = {
+      id: 1,
+      type: 'bus',
+      x: 2.65, // crashDist is ~0.9 + 1.2 = 2.1; 2.65 is cleanly inside Scrape Zone!
+      z: 0,
+      width: 2.55,
+      length: 9.8,
+      height: 2.95,
+      destructible: false,
+      explosive: false,
+      scrapable: true,
+      isSupply: false,
+      color: '#555',
+      active: true,
+      scrapedIds: new Set(),
+      nearMissed: false,
+      hit: false,
+    };
+
+    const res = evaluateObstacleCollisions(player, stats, [obstacle], [rightZ]);
+    expect(res.crashes.length).toBe(0);
+    expect(res.scrapes.length).toBe(1);
+    expect(res.scrapes[0].side).toBe('right');
+    expect(res.scrapes[0].zombiesScraped[0].id).toBe(10);
+  });
+
+  it('registers direct crash damage inside Crash Zone', () => {
+    const player = makePlayer();
+    const obstacle: ObstacleData = {
+      id: 2,
+      type: 'sedan',
+      x: 0.4,
+      z: 0,
+      width: 2.1,
+      length: 4.5,
+      height: 1.45,
+      destructible: false,
+      explosive: false,
+      scrapable: true,
+      isSupply: false,
+      color: '#555',
+      active: true,
+      scrapedIds: new Set(),
+      nearMissed: false,
+      hit: false,
+    };
+
+    const res = evaluateObstacleCollisions(player, stats, [obstacle], []);
+    expect(res.crashes.length).toBe(1);
+    expect(res.crashes[0].damage).toBeGreaterThan(20);
+  });
+});

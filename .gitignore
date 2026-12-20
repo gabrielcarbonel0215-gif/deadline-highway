@@ -1,0 +1,17 @@
+node_modules
+dist
+*.local
+*.log
+.DS_Store
+
+# Android build outputs and signing secrets
+*.jks
+*.keystore
+keystore.properties
+android/local.properties
+android/app/build
+android/build
+android/.gradle
+android/capacitor-cordova-android-plugins/build
+*.apk
+*.aab

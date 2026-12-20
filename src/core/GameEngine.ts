@@ -1,0 +1,1058 @@
+import * as THREE from 'three';
+import { SoundEngine } from '../audio/SoundEngine';
+import {
+  BIOMES,
+  COMBO_DURATION,
+  FIXED_DT,
+  MAX_ZOMBIES_HOOD,
+  MAX_ZOMBIES_PER_SIDE,
+  ROAD_HALF_WIDTH,
+  VEHICLES,
+  WEAPON_ORDER,
+  ZOMBIES,
+} from './Constants';
+import { EventBus } from './EventBus';
+import type {
+  BiomeConfig,
+  ClingSide,
+  FireSector,
+  GameOverReason,
+  GameState,
+  PlayerState,
+  VehicleId,
+  WeaponId,
+  ZombieArchetype,
+  ZombieData,
+} from './Types';
+import { ParticleSystem } from '../entities/ParticleSystem';
+import { buildVehicle, type VehicleRig } from '../entities/VehicleBuilder';
+import { animateZombieRig, buildZombieRig, type ZombieRig } from '../entities/ZombieBuilder';
+import { EnvironmentLighting } from '../graphics/EnvironmentLighting';
+import { PostFX } from '../graphics/PostFX';
+import { createProceduralTextures, type ProceduralTextureLibrary } from '../graphics/ProceduralTextures';
+import { AIDirector } from '../systems/AIDirector';
+import { InputManager } from '../systems/InputManager';
+import { NativeBridge } from '../systems/NativeBridge';
+import {
+  deriveVehicleStats,
+  evaluateObstacleCollisions,
+  stepPlayerPhysics,
+  type DerivedVehicleStats,
+} from '../systems/PhysicsSystem';
+import { ProgressionSystem } from '../systems/ProgressionSystem';
+import { WeaponSystem } from '../systems/WeaponSystem';
+import { HighwayManager } from '../world/HighwayManager';
+import { ObstacleManager } from '../world/ObstacleManager';
+
+interface ZombieEntry {
+  data: ZombieData;
+  rig: ZombieRig;
+}
+
+export interface HudSnapshot {
+  state: GameState;
+  distance: number;
+  speedKmh: number;
+  score: number;
+  scrapEarned: number;
+  kills: number;
+  combo: number;
+  armor: number;
+  maxArmor: number;
+  nitro: number;
+  nitroCap: number;
+  nitroActive: boolean;
+  stability: number;
+  magAmmo: number;
+  magSize: number;
+  reserveAmmo: number;
+  reloading: boolean;
+  reloadRatio: number;
+  weaponId: WeaponId;
+  biomeIndex: number;
+  biomeNameEs: string;
+  biomeNameEn: string;
+  leftClingers: number;
+  rightClingers: number;
+  hoodClingers: number;
+  fps: number;
+}
+
+export class GameEngine {
+  readonly bus = new EventBus();
+  readonly progression = new ProgressionSystem();
+  readonly audio = new SoundEngine();
+  readonly native = new NativeBridge();
+  readonly input: InputManager;
+
+  private renderer: THREE.WebGLRenderer;
+  private scene: THREE.Scene;
+  private camera: THREE.PerspectiveCamera;
+  private textures: ProceduralTextureLibrary;
+  private env: EnvironmentLighting;
+  private postFX: PostFX;
+  private highway: HighwayManager;
+  private obstacles: ObstacleManager;
+  private particles: ParticleSystem;
+  private vehicleRig: VehicleRig;
+  private currentVehicleId: VehicleId;
+
+  private director = new AIDirector();
+  private weapons = new WeaponSystem();
+  private zombies: ZombieEntry[] = [];
+  private nextZombieId = 1;
+
+  private state: GameState = 'MENU';
+  private player: PlayerState;
+  private derivedStats: DerivedVehicleStats;
+  private activeWeaponId: WeaponId;
+  private currentBiomeIdx = 0;
+  private currentBiome: BiomeConfig = BIOMES[0];
+
+  private zombieSpawnTimer = 1.6;
+  private obstacleSpawnTimer = 1.4;
+  private muzzleTimerLeft = 0;
+  private muzzleTimerRight = 0;
+  private muzzleTimerTop = 0;
+  private shakeIntensity = 0;
+  private time = 0;
+  private runStartTime = 0;
+  private slowMoTimer = 0;
+  private accumulator = 0;
+  private lastFrameTime = 0;
+  private rafId = 0;
+  private fps = 60;
+  private fpsFrames = 0;
+  private fpsAccum = 0;
+  private garageOrbitAngle = 2.45;
+  private wasNitroActive = false;
+  private onHudUpdate?: (snap: HudSnapshot) => void;
+  private onStateChange?: (state: GameState) => void;
+  private hudEmitAccum = 0;
+
+  constructor(private container: HTMLElement) {
+    const settings = this.progression.getSettings();
+
+    // Auto-detect sensible quality preset on mobile devices first launch
+    this.renderer = new THREE.WebGLRenderer({
+      antialias: true,
+      powerPreference: 'high-performance',
+      stencil: false,
+    });
+    this.renderer.setSize(window.innerWidth, window.innerHeight);
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.08;
+    this.renderer.shadowMap.enabled = settings.quality !== 'PERFORMANCE';
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.container.appendChild(this.renderer.domElement);
+
+    this.scene = new THREE.Scene();
+    this.camera = new THREE.PerspectiveCamera(
+      60,
+      window.innerWidth / Math.max(1, window.innerHeight),
+      0.2,
+      360
+    );
+    this.camera.position.set(4.5, 2.5, 6.2);
+
+    this.textures = createProceduralTextures(this.renderer.capabilities.getMaxAnisotropy());
+    this.env = new EnvironmentLighting(this.scene, this.renderer, settings.quality);
+    this.postFX = new PostFX(this.renderer, this.scene, this.camera, settings.quality);
+    this.highway = new HighwayManager(this.scene, this.textures);
+    this.obstacles = new ObstacleManager(this.scene, this.textures);
+    this.particles = new ParticleSystem(this.scene, this.textures);
+
+    this.currentVehicleId = this.progression.getData().selectedVehicle;
+    this.activeWeaponId = this.progression.getData().selectedWeapon;
+    this.derivedStats = this.computeCurrentVehicleStats();
+    this.vehicleRig = buildVehicle(this.currentVehicleId, this.textures);
+    this.scene.add(this.vehicleRig.root);
+
+    this.player = this.createFreshPlayerState();
+
+    this.input = new InputManager({
+      onPause: () => {
+        if (this.state === 'PLAYING') this.pause();
+        else if (this.state === 'PAUSED') this.resume();
+      },
+      onWeaponHotkey: (slot) => {
+        const id = WEAPON_ORDER[slot];
+        if (id && this.progression.getData().unlockedWeapons.includes(id)) {
+          this.equipWeapon(id);
+        }
+      },
+    });
+    this.input.applySettings(settings);
+    this.audio.setVolume(settings.masterVolume, settings.sfxVolume, settings.muted);
+    this.native.setHapticsEnabled(settings.haptics);
+    void this.native.init();
+
+    // Wire EventBus to Audio + Haptics + FX
+    this.bus.on('SCRAPE_KILL', (e) => {
+      this.audio.playScrapeKill();
+      void this.native.haptic('heavy');
+      this.particles.emitSparks(e.x, 1.0, e.z, 26, e.side === 'left' ? -1 : 1, 0xffaa22);
+      this.particles.emitBloodBurst(e.x, 1.1, e.z, 14);
+      this.shakeIntensity = Math.max(this.shakeIntensity, 0.42);
+    });
+    this.bus.on('NEAR_MISS', () => {
+      this.audio.playNearMiss();
+      void this.native.haptic('light');
+    });
+    this.bus.on('ZOMBIE_CLING', (e) => {
+      this.audio.playZombieCling(e.side);
+      void this.native.haptic('medium');
+      this.shakeIntensity = Math.max(this.shakeIntensity, 0.16);
+    });
+    this.bus.on('EXPLOSION', (e) => {
+      this.audio.playExplosion();
+      void this.native.haptic('heavy');
+      this.particles.emitExplosion(e.x, 0.6, e.z, e.kind === 'volatile' ? 0x84cc16 : 0xff6a1a);
+      this.shakeIntensity = Math.max(this.shakeIntensity, 0.68);
+    });
+    this.bus.on('SUPPLY_COLLECTED', () => {
+      this.audio.playSupply();
+      void this.native.haptic('medium');
+    });
+    this.bus.on('DAMAGE_TAKEN', (e) => {
+      if (e.source === 'crash') {
+        this.audio.playCrash();
+        void this.native.haptic('heavy');
+        this.particles.emitSparks(e.x, 0.9, e.z, 22, 0, 0xff8833);
+        this.shakeIntensity = Math.max(this.shakeIntensity, 0.58);
+      }
+    });
+    this.bus.on('LIGHTNING_STRIKE', () => {
+      this.audio.playThunder();
+    });
+    this.bus.on('UI_CLICK', (e) => {
+      this.audio.unlock();
+      this.audio.playClick(e.subtle);
+    });
+
+    window.addEventListener('resize', this.handleResize);
+    this.lastFrameTime = performance.now();
+    this.rafId = requestAnimationFrame(this.loop);
+  }
+
+  bindCallbacks(
+    onHudUpdate: (snap: HudSnapshot) => void,
+    onStateChange: (state: GameState) => void
+  ): void {
+    this.onHudUpdate = onHudUpdate;
+    this.onStateChange = onStateChange;
+  }
+
+  private computeCurrentVehicleStats(): DerivedVehicleStats {
+    const save = this.progression.getData();
+    const id = save.selectedVehicle;
+    return deriveVehicleStats(VEHICLES[id], save.vehicleUpgrades[id]);
+  }
+
+  private createFreshPlayerState(): PlayerState {
+    const wStats = this.progression.getDerivedWeaponStats(this.activeWeaponId);
+    const totalBonus = Math.round(wStats.totalAmmo * (1 + this.derivedStats.ammoBonus));
+    return {
+      x: 0,
+      vx: 0,
+      speed: 22,
+      targetSpeed: this.derivedStats.maxSpeed,
+      roll: 0,
+      rollVel: 0,
+      pitch: 0,
+      steerAngle: 0,
+      stability: 0,
+      rolloverTimer: 0,
+      armor: this.derivedStats.maxArmor,
+      maxArmor: this.derivedStats.maxArmor,
+      nitro: this.derivedStats.nitroCap,
+      nitroCap: this.derivedStats.nitroCap,
+      nitroActive: false,
+      ammo: totalBonus,
+      magAmmo: wStats.magSize,
+      magSize: wStats.magSize,
+      reloading: false,
+      reloadTimer: 0,
+      fireCooldown: 0,
+      invulnTimer: 0,
+      hitstopTimer: 0,
+      damageFlash: 0,
+      combo: 0,
+      comboTimer: 0,
+      distance: 0,
+      score: 0,
+      scrapEarned: 0,
+      kills: 0,
+      scrapeKills: 0,
+      nearMisses: 0,
+      suppliesCollected: 0,
+      maxCombo: 0,
+      maxSpeedKmh: 0,
+      leftWeight: 0,
+      rightWeight: 0,
+      hoodWeight: 0,
+      clingingCount: 0,
+    };
+  }
+
+  refreshVehicleVisual(): void {
+    const nextId = this.progression.getData().selectedVehicle;
+    this.derivedStats = this.computeCurrentVehicleStats();
+    if (nextId !== this.currentVehicleId) {
+      this.scene.remove(this.vehicleRig.root);
+      this.vehicleRig.dispose();
+      this.currentVehicleId = nextId;
+      this.vehicleRig = buildVehicle(nextId, this.textures);
+      this.scene.add(this.vehicleRig.root);
+    }
+  }
+
+  equipWeapon(id: WeaponId): void {
+    if (!this.progression.getData().unlockedWeapons.includes(id)) return;
+    this.progression.selectWeapon(id);
+    this.activeWeaponId = id;
+    if (this.state === 'PLAYING') {
+      const wStats = this.progression.getDerivedWeaponStats(id);
+      this.player.magSize = wStats.magSize;
+      this.player.magAmmo = Math.min(this.player.magAmmo, wStats.magSize) || Math.min(wStats.magSize, this.player.ammo);
+      this.player.reloading = false;
+      this.bus.emit('UI_CLICK', { subtle: true });
+    }
+  }
+
+  applySettings(): void {
+    const s = this.progression.getSettings();
+    this.input.applySettings(s);
+    this.audio.setVolume(s.masterVolume, s.sfxVolume, s.muted);
+    this.native.setHapticsEnabled(s.haptics);
+    this.env.setQuality(s.quality);
+    this.postFX.setQuality(s.quality);
+    this.renderer.shadowMap.enabled = s.quality !== 'PERFORMANCE';
+  }
+
+  startRun(): void {
+    this.audio.unlock();
+    this.refreshVehicleVisual();
+    this.activeWeaponId = this.progression.getData().selectedWeapon;
+    this.clearZombies();
+    this.obstacles.clear();
+    this.director.reset();
+
+    this.player = this.createFreshPlayerState();
+    this.currentBiomeIdx = 0;
+    this.currentBiome = BIOMES[0];
+    this.zombieSpawnTimer = 1.8;
+    this.obstacleSpawnTimer = 1.2;
+    this.shakeIntensity = 0;
+    this.slowMoTimer = 0;
+    this.runStartTime = this.time;
+    this.wasNitroActive = false;
+
+    this.vehicleRig.root.position.set(0, 0, 0);
+    this.vehicleRig.bodyGroup.rotation.set(0, 0, 0);
+
+    // Spawn an opening row far ahead so the highway immediately looks alive
+    const row = this.director.generateObstacleRow(100, 'BUILDUP', 1.0);
+    this.obstacles.spawnRow(row);
+
+    this.setState('PLAYING');
+    this.emitHudSnapshot();
+  }
+
+  pause(): void {
+    if (this.state !== 'PLAYING') return;
+    this.setState('PAUSED');
+  }
+
+  resume(): void {
+    if (this.state !== 'PAUSED') return;
+    this.lastFrameTime = performance.now();
+    this.setState('PLAYING');
+  }
+
+  returnToMenu(): void {
+    this.clearZombies();
+    this.obstacles.clear();
+    this.currentBiomeIdx = 0;
+    this.currentBiome = BIOMES[0];
+    this.player = this.createFreshPlayerState();
+    this.vehicleRig.root.position.set(0, 0, 0);
+    this.vehicleRig.bodyGroup.rotation.set(0, 0, 0);
+    this.setState('MENU');
+  }
+
+  private setState(next: GameState): void {
+    this.state = next;
+    this.onStateChange?.(next);
+  }
+
+  private triggerGameOver(reason: GameOverReason): void {
+    if (this.state === 'GAME_OVER') return;
+    this.slowMoTimer = 0.85;
+    this.shakeIntensity = 0.9;
+    this.audio.playCrash();
+    void this.native.haptic('heavy');
+    this.particles.emitExplosion(this.player.x, 1.0, 0, 0xff5514);
+
+    const finalized = this.progression.recordRunEnd({
+      distance: Math.round(this.player.distance),
+      score: Math.round(this.player.score),
+      scrapEarned: this.player.scrapEarned,
+      kills: this.player.kills,
+      scrapeKills: this.player.scrapeKills,
+      nearMisses: this.player.nearMisses,
+      suppliesCollected: this.player.suppliesCollected,
+      maxCombo: this.player.maxCombo,
+      maxSpeedKmh: Math.round(this.player.maxSpeedKmh),
+      biomeReached: this.currentBiome.id,
+      reason,
+      durationSec: Math.round(this.time - this.runStartTime),
+    });
+
+    for (const m of finalized.completedMissions) {
+      this.bus.emit('MISSION_COMPLETED', { mission: m });
+    }
+    this.setState('GAME_OVER');
+    this.bus.emit('GAME_OVER', { stats: finalized });
+  }
+
+  private findFreeSlot(side: ClingSide): number | null {
+    const cap = side === 'hood' ? MAX_ZOMBIES_HOOD : MAX_ZOMBIES_PER_SIDE;
+    const used = new Set<number>();
+    for (const e of this.zombies) {
+      if (e.data.active && e.data.state === 'CLINGING' && e.data.side === side) {
+        used.add(e.data.slot);
+      }
+    }
+    for (let s = 0; s < cap; s++) {
+      if (!used.has(s)) return s;
+    }
+    return null;
+  }
+
+  private spawnZombie(archetype: ZombieArchetype): void {
+    const cfg = ZOMBIES[archetype];
+    const sideChoice: ClingSide =
+      archetype === 'leaper' && Math.random() < 0.65
+        ? 'hood'
+        : Math.random() < 0.5
+          ? 'left'
+          : 'right';
+
+    // Cap total active zombies for tight mobile FPS
+    if (this.zombies.length >= 14) return;
+
+    const spawnX =
+      sideChoice === 'left'
+        ? Math.max(-ROAD_HALF_WIDTH + 0.8, this.player.x - 4.6 - Math.random() * 2.5)
+        : sideChoice === 'right'
+          ? Math.min(ROAD_HALF_WIDTH - 0.8, this.player.x + 4.6 + Math.random() * 2.5)
+          : this.player.x + (Math.random() - 0.5) * 3.0;
+
+    const spawnZ = sideChoice === 'hood' ? -24 - Math.random() * 10 : -14 - Math.random() * 10;
+
+    const data: ZombieData = {
+      id: this.nextZombieId++,
+      archetype,
+      state: 'SPRINTING',
+      side: sideChoice,
+      slot: 0,
+      x: spawnX,
+      y: 0,
+      z: spawnZ,
+      vx: 0,
+      vy: 0,
+      vz: 0,
+      hp: cfg.hp,
+      maxHp: cfg.hp,
+      weight: cfg.weight,
+      stunTimer: 0,
+      hitFlash: 0,
+      animPhase: Math.random() * Math.PI * 2,
+      clingTime: 0,
+      active: true,
+    };
+    const rig = buildZombieRig(archetype, this.textures);
+    rig.root.position.set(data.x, data.y, data.z);
+    this.scene.add(rig.root);
+    this.zombies.push({ data, rig });
+  }
+
+  private clearZombies(): void {
+    for (const z of this.zombies) {
+      this.scene.remove(z.rig.root);
+      z.rig.dispose();
+    }
+    this.zombies = [];
+  }
+
+  private launchZombieRagdoll(z: ZombieData, dirX: number, speedZ: number): void {
+    z.state = 'RAGDOLL_LAUNCHED';
+    z.vx = dirX * (7.5 + Math.random() * 5.0);
+    z.vy = 5.0 + Math.random() * 4.5;
+    z.vz = speedZ;
+  }
+
+  private awardKill(z: ZombieData, method: 'gun' | 'scrape' | 'explosion' | 'emp'): void {
+    const cfg = ZOMBIES[z.archetype];
+    this.player.kills += 1;
+    this.player.combo += 1;
+    this.player.comboTimer = COMBO_DURATION;
+    if (this.player.combo > this.player.maxCombo) this.player.maxCombo = this.player.combo;
+    const mult = method === 'scrape' ? 2 : 1;
+    const scrap = cfg.scrapReward * mult;
+    this.player.scrapEarned += scrap;
+    this.player.score += cfg.scoreReward * mult * (1 + this.player.combo * 0.12);
+    if (method === 'scrape') {
+      this.player.scrapeKills += 1;
+      this.player.nitro = Math.min(this.player.nitroCap, this.player.nitro + this.player.nitroCap * 0.18);
+    }
+
+    const dirX = z.side === 'left' ? -1 : z.side === 'right' ? 1 : (Math.random() < 0.5 ? -1 : 1);
+    this.launchZombieRagdoll(z, dirX, method === 'scrape' ? 24 : 14);
+    this.particles.emitBloodBurst(z.x, z.y + 1.0, z.z, 10);
+
+    this.bus.emit('ZOMBIE_KILLED', {
+      archetype: z.archetype,
+      side: z.side,
+      method,
+      x: z.x,
+      y: z.y,
+      z: z.z,
+      scrap,
+    });
+
+    // Volatile zombies explode on death and blast nearby clingers off!
+    if (cfg.explodes) {
+      this.triggerChainExplosion(z.x, z.z, 4.8, 'volatile');
+    }
+  }
+
+  private triggerChainExplosion(x: number, z: number, radius: number, kind: 'barrel' | 'volatile' | 'car'): void {
+    this.bus.emit('EXPLOSION', { x, z, radius, kind });
+    for (const entry of this.zombies) {
+      const zd = entry.data;
+      if (!zd.active || zd.state === 'RAGDOLL_LAUNCHED' || zd.state === 'DEAD') continue;
+      if (Math.hypot(zd.x - x, zd.z - z) <= radius) {
+        zd.hp = 0;
+        this.player.kills += 1;
+        this.player.scrapEarned += ZOMBIES[zd.archetype].scrapReward;
+        this.player.score += 120;
+        this.launchZombieRagdoll(zd, zd.x >= x ? 1 : -1, 18);
+      }
+    }
+  }
+
+  private stepSimulation(dt: number): void {
+    // Hit-stop freeze frame for visceral scrape impact
+    if (this.player.hitstopTimer > 0) {
+      this.player.hitstopTimer -= dt;
+      return;
+    }
+
+    const input = this.input.sample();
+    const dir = this.director.update(dt, this.player.distance, this.player.armor / Math.max(1, this.player.maxArmor));
+
+    if (dir.biomeIndex !== this.currentBiomeIdx) {
+      this.currentBiomeIdx = dir.biomeIndex;
+      this.currentBiome = dir.biome;
+      this.bus.emit('BIOME_CHANGE', { biome: dir.biome.id, index: dir.biomeIndex });
+    }
+
+    // Step player vehicle physics
+    const rolloverFatal = stepPlayerPhysics(
+      this.player,
+      this.zombies.map((e) => e.data),
+      {
+        steer: input.steer,
+        nitro: input.nitro,
+        brake: input.brake,
+        biomeSpeedMult: dir.biome.speedMultiplier,
+        stats: this.derivedStats,
+      },
+      dt
+    );
+
+    if (this.player.nitroActive !== this.wasNitroActive) {
+      this.wasNitroActive = this.player.nitroActive;
+      this.bus.emit('NITRO_TOGGLE', { active: this.player.nitroActive });
+    }
+
+    if (rolloverFatal) {
+      this.triggerGameOver('rollover');
+      return;
+    }
+
+    // Weapon cooldown, reload & firing
+    const wStats = this.progression.getDerivedWeaponStats(this.activeWeaponId);
+    if (this.player.fireCooldown > 0) {
+      this.player.fireCooldown = Math.max(0, this.player.fireCooldown - dt);
+    }
+    if (this.weapons.updateReload(this.player, wStats, dt)) {
+      this.bus.emit('WEAPON_RELOAD', { weaponId: this.activeWeaponId, done: true });
+    }
+
+    let sector: FireSector | null = null;
+    if (input.fireLeft) sector = 'left';
+    else if (input.fireRight) sector = 'right';
+    else if (input.fireForward) sector = 'forward';
+
+    if (sector) {
+      const outcome = this.weapons.fireSector(
+        sector,
+        this.player,
+        wStats,
+        this.zombies.map((e) => e.data),
+        this.obstacles.getActiveData()
+      );
+      if (outcome.fired) {
+        this.audio.playShot(this.activeWeaponId);
+        void this.native.haptic('light');
+        this.particles.emitTracer(outcome.origin, outcome.target, wStats.tracerColor);
+        if (sector === 'left') this.muzzleTimerLeft = 0.08;
+        else if (sector === 'right') this.muzzleTimerRight = 0.08;
+        else this.muzzleTimerTop = 0.08;
+        this.shakeIntensity = Math.max(this.shakeIntensity, this.activeWeaponId === 'shotgun' || this.activeWeaponId === 'magnum' ? 0.14 : 0.05);
+
+        if (outcome.hitBarrel) {
+          this.triggerChainExplosion(outcome.hitBarrel.x, outcome.hitBarrel.z, 7.2, 'barrel');
+        }
+        if (outcome.hitZombie && !outcome.killedZombies.some((k) => k.zombie.id === outcome.hitZombie!.id)) {
+          this.particles.emitBloodBurst(outcome.target[0], outcome.target[1], outcome.target[2], 6);
+        }
+        for (const k of outcome.killedZombies) {
+          this.awardKill(k.zombie, k.method);
+        }
+        this.bus.emit('WEAPON_FIRED', {
+          weaponId: this.activeWeaponId,
+          sector,
+          origin: outcome.origin,
+          target: outcome.target,
+          hit: Boolean(outcome.hitZombie || outcome.hitBarrel),
+          emp: outcome.empTriggered,
+        });
+      }
+    }
+
+    // Spawning
+    this.zombieSpawnTimer -= dt;
+    if (this.zombieSpawnTimer <= 0) {
+      this.zombieSpawnTimer = dir.zombieInterval;
+      for (let i = 0; i < dir.zombieBatchSize; i++) {
+        this.spawnZombie(this.director.pickZombieArchetype(this.player.distance, dir.phase));
+      }
+    }
+
+    this.obstacleSpawnTimer -= dt;
+    if (this.obstacleSpawnTimer <= 0) {
+      this.obstacleSpawnTimer = dir.obstacleInterval;
+      const row = this.director.generateObstacleRow(
+        this.player.distance,
+        dir.phase,
+        this.player.armor / Math.max(1, this.player.maxArmor)
+      );
+      this.obstacles.spawnRow(row);
+    }
+
+    // Update road & obstacles
+    this.highway.update(dt, this.player.speed, dir.biome.roadWetness, dir.biome.streetLightIntensity, this.time);
+    this.obstacles.update(dt, this.player.speed, this.time, (fx, fy, fz) => {
+      this.particles.emitSmoke(fx, fy, fz, 1, true);
+    });
+
+    // Update zombies AI & cling damage
+    const halfW = this.derivedStats.width * 0.5;
+    for (let i = this.zombies.length - 1; i >= 0; i--) {
+      const entry = this.zombies[i];
+      const z = entry.data;
+      if (z.hitFlash > 0) z.hitFlash = Math.max(0, z.hitFlash - dt * 5);
+      if (z.stunTimer > 0) z.stunTimer = Math.max(0, z.stunTimer - dt);
+
+      if (z.state === 'SPRINTING') {
+        const slotX =
+          z.side === 'left'
+            ? this.player.x - halfW - 0.35
+            : z.side === 'right'
+              ? this.player.x + halfW + 0.35
+              : this.player.x;
+        const targetZ = z.side === 'hood' ? -this.derivedStats.length * 0.48 : 0.25;
+
+        const dz = targetZ - z.z;
+        const dx = slotX - z.x;
+        z.x += Math.sign(dx) * Math.min(Math.abs(dx), 6.2 * dt);
+        z.z += Math.sign(dz) * Math.min(Math.abs(dz), (z.stunTimer > 0 ? 4.5 : 15.5) * dt);
+
+        if (Math.abs(dz) < 1.8 && Math.abs(dx) < 1.65) {
+          const slot = this.findFreeSlot(z.side);
+          if (slot !== null) {
+            z.state = 'LEAPING';
+            z.slot = slot;
+            z.vy = 4.2;
+          } else {
+            // No free slot, keep chasing briefly then fall back
+            z.z += 12 * dt;
+          }
+        }
+        if (z.z > 22) {
+          this.removeZombieAt(i);
+          continue;
+        }
+      } else if (z.state === 'LEAPING') {
+        const anchor = this.getClingAnchor(z);
+        z.x += (anchor.x - z.x) * Math.min(1, dt * 14);
+        z.z += (anchor.z - z.z) * Math.min(1, dt * 14);
+        z.y += (anchor.y - z.y) * Math.min(1, dt * 10);
+        if (Math.hypot(anchor.x - z.x, anchor.z - z.z) < 0.25) {
+          z.state = 'CLINGING';
+          z.clingTime = 0;
+          this.bus.emit('ZOMBIE_CLING', { archetype: z.archetype, side: z.side, slot: z.slot });
+        }
+      } else if (z.state === 'CLINGING') {
+        const anchor = this.getClingAnchor(z);
+        z.x = anchor.x;
+        z.y = anchor.y;
+        z.z = anchor.z;
+        z.clingTime += dt;
+
+        // Periodic chassis claw damage
+        const dps = ZOMBIES[z.archetype].damagePerSec * (z.stunTimer > 0 ? 0.2 : 1.0);
+        this.player.armor -= dps * dt;
+        if (this.player.armor <= 0) {
+          this.player.armor = 0;
+          this.triggerGameOver('wrecked');
+          return;
+        }
+      } else if (z.state === 'RAGDOLL_LAUNCHED') {
+        z.vy -= 21 * dt;
+        z.x += z.vx * dt;
+        z.y += z.vy * dt;
+        z.z += z.vz * dt;
+        if (z.y < 0.15) {
+          z.y = 0.15;
+          z.vy = Math.abs(z.vy) * 0.25;
+        }
+        if (z.z > 28 || Math.abs(z.x) > 22) {
+          this.removeZombieAt(i);
+          continue;
+        }
+      }
+
+      animateZombieRig(entry.rig, z, this.time, this.player.roll);
+    }
+
+    // Evaluate Crash / Scrape / Near-Miss / Supply collisions
+    const col = evaluateObstacleCollisions(
+      this.player,
+      this.derivedStats,
+      this.obstacles.getActiveData(),
+      this.zombies.map((e) => e.data)
+    );
+
+    for (const s of col.scrapes) {
+      let totalScrap = 0;
+      for (const z of s.zombiesScraped) {
+        this.awardKill(z, 'scrape');
+        totalScrap += ZOMBIES[z.archetype].scrapReward * 2;
+      }
+      this.player.hitstopTimer = 0.045;
+      this.bus.emit('SCRAPE_KILL', {
+        count: s.zombiesScraped.length,
+        side: s.side,
+        x: s.obstacle.x,
+        z: s.obstacle.z,
+        combo: this.player.combo,
+        scrap: totalScrap,
+      });
+    }
+
+    for (const nm of col.nearMisses) {
+      this.player.nearMisses += 1;
+      this.player.combo += 1;
+      this.player.comboTimer = COMBO_DURATION;
+      if (this.player.combo > this.player.maxCombo) this.player.maxCombo = this.player.combo;
+      this.player.score += 120 * (1 + this.player.combo * 0.1);
+      this.player.nitro = Math.min(this.player.nitroCap, this.player.nitro + 0.35);
+      this.bus.emit('NEAR_MISS', {
+        x: nm.x,
+        z: nm.z,
+        combo: this.player.combo,
+        speedKmh: Math.round(this.player.speed * 3.6),
+      });
+    }
+
+    for (const sup of col.supplies) {
+      const armorGain = Math.round(this.player.maxArmor * 0.32);
+      const ammoGain = Math.round(wStats.magSize * 2.2);
+      const nitroGain = this.player.nitroCap * 0.45;
+      this.player.armor = Math.min(this.player.maxArmor, this.player.armor + armorGain);
+      this.player.ammo += ammoGain;
+      this.player.nitro = Math.min(this.player.nitroCap, this.player.nitro + nitroGain);
+      this.player.scrapEarned += 45;
+      this.player.suppliesCollected += 1;
+      this.particles.emitSparks(sup.x, 0.9, sup.z, 18, 0, 0x34d399);
+      this.bus.emit('SUPPLY_COLLECTED', {
+        armorRestored: armorGain,
+        ammoRestored: ammoGain,
+        nitroRestored: nitroGain,
+        scrap: 45,
+      });
+    }
+
+    for (const cr of col.crashes) {
+      if (cr.obstacle.explosive) {
+        this.triggerChainExplosion(cr.obstacle.x, cr.obstacle.z, 6.2, 'barrel');
+      }
+      if (cr.smashed) {
+        this.particles.emitSparks(cr.obstacle.x, 0.8, cr.obstacle.z, 24, 0, 0xffaa33);
+        this.shakeIntensity = Math.max(this.shakeIntensity, 0.35);
+      }
+      if (cr.damage > 0) {
+        this.player.armor = Math.max(0, this.player.armor - cr.damage);
+        this.player.damageFlash = 1.0;
+        this.player.invulnTimer = cr.smashed ? 0.35 : 1.05;
+        this.player.speed *= cr.smashed ? 0.92 : 0.65;
+        this.bus.emit('DAMAGE_TAKEN', {
+          amount: cr.damage,
+          source: 'crash',
+          x: this.player.x,
+          z: 0,
+        });
+        if (this.player.armor <= 0) {
+          this.triggerGameOver('crash');
+          return;
+        }
+      }
+    }
+
+    // Progressive engine damage smoke under 45% armor
+    if (this.player.armor / this.player.maxArmor < 0.45 && Math.random() < dt * 14) {
+      this.particles.emitSmoke(this.player.x, 1.15, -this.derivedStats.length * 0.38, 1, true);
+    }
+  }
+
+  private getClingAnchor(z: ZombieData): { x: number; y: number; z: number } {
+    const halfW = this.derivedStats.width * 0.5 + 0.16;
+    if (z.side === 'hood') {
+      const offsetX = (z.slot === 0 ? -0.45 : 0.45);
+      return {
+        x: this.player.x + offsetX,
+        y: 0.72,
+        z: -this.derivedStats.length * 0.42,
+      };
+    }
+    const zOffsets = [-0.75, 0.25, 1.2];
+    const sideSign = z.side === 'left' ? -1 : 1;
+    return {
+      x: this.player.x + sideSign * halfW,
+      y: 0.1,
+      z: zOffsets[z.slot % 3],
+    };
+  }
+
+  private removeZombieAt(idx: number): void {
+    const e = this.zombies[idx];
+    this.scene.remove(e.rig.root);
+    e.rig.dispose();
+    this.zombies.splice(idx, 1);
+  }
+
+  private updateVehicleVisuals(dt: number): void {
+    this.vehicleRig.root.position.x = this.player.x;
+    this.vehicleRig.bodyGroup.rotation.z = this.player.roll;
+    this.vehicleRig.bodyGroup.rotation.x = this.player.pitch;
+
+    // Spin wheels proportionally to speed
+    const wheelSpin = this.player.speed * dt * 2.4;
+    for (const wh of this.vehicleRig.wheels) {
+      wh.children[0].rotation.x -= wheelSpin;
+      wh.children[1].rotation.x -= wheelSpin;
+    }
+    for (const fw of this.vehicleRig.frontWheels) {
+      fw.rotation.y = -this.player.steerAngle;
+    }
+
+    // Nitro exhaust flames
+    for (const flame of this.vehicleRig.nitroFlames) {
+      flame.visible = this.player.nitroActive && this.state === 'PLAYING';
+      if (flame.visible) {
+        flame.scale.set(1 + Math.random() * 0.25, 1 + Math.random() * 0.25, 0.85 + Math.random() * 0.55);
+      }
+    }
+
+    // Muzzle flashes
+    this.muzzleTimerLeft = Math.max(0, this.muzzleTimerLeft - dt);
+    this.muzzleTimerRight = Math.max(0, this.muzzleTimerRight - dt);
+    this.muzzleTimerTop = Math.max(0, this.muzzleTimerTop - dt);
+
+    this.vehicleRig.muzzleMeshLeft.visible = this.muzzleTimerLeft > 0;
+    this.vehicleRig.muzzleFlashLeft.intensity = this.muzzleTimerLeft > 0 ? 18 : 0;
+    this.vehicleRig.muzzleMeshRight.visible = this.muzzleTimerRight > 0;
+    this.vehicleRig.muzzleFlashRight.intensity = this.muzzleTimerRight > 0 ? 18 : 0;
+    this.vehicleRig.muzzleMeshTop.visible = this.muzzleTimerTop > 0;
+    this.vehicleRig.muzzleFlashTop.intensity = this.muzzleTimerTop > 0 ? 22 : 0;
+  }
+
+  private updateCamera(dt: number): void {
+    this.shakeIntensity = Math.max(0, this.shakeIntensity - dt * 2.2);
+    const sx = (Math.random() - 0.5) * this.shakeIntensity * 0.65;
+    const sy = (Math.random() - 0.5) * this.shakeIntensity * 0.45;
+
+    if (this.state === 'MENU') {
+      // Dramatic live 3D garage orbit on the rain-slick sunset highway
+      this.garageOrbitAngle += dt * 0.22;
+      const dist = 6.9;
+      const targetX = Math.sin(this.garageOrbitAngle) * dist;
+      const targetZ = Math.cos(this.garageOrbitAngle) * dist * 0.92;
+      this.camera.position.lerp(new THREE.Vector3(targetX, 2.55, targetZ), Math.min(1, dt * 3.5));
+      this.camera.lookAt(0, 1.05, -0.4);
+      this.camera.fov += (52 - this.camera.fov) * Math.min(1, dt * 4);
+      this.camera.updateProjectionMatrix();
+      return;
+    }
+
+    // Dynamic chase camera with subtle lateral lag + rollover tilt + nitro FOV surge
+    const camX = this.player.x * 0.78 + sx;
+    const camY = 3.55 + (this.player.nitroActive ? -0.25 : 0) + sy;
+    const camZ = 8.4 + (this.player.nitroActive ? 1.1 : 0);
+
+    this.camera.position.lerp(new THREE.Vector3(camX, camY, camZ), Math.min(1, dt * 10));
+    this.camera.lookAt(this.player.x * 0.92, 1.25, -14);
+    this.camera.rotation.z = this.player.roll * 0.24;
+
+    const targetFov = this.player.nitroActive ? 74 : 60 + Math.min(8, (this.player.speed - 32) * 0.35);
+    this.camera.fov += (targetFov - this.camera.fov) * Math.min(1, dt * 6);
+    this.camera.updateProjectionMatrix();
+  }
+
+  private emitHudSnapshot(): void {
+    if (!this.onHudUpdate) return;
+    let leftClingers = 0;
+    let rightClingers = 0;
+    let hoodClingers = 0;
+    for (const e of this.zombies) {
+      if (!e.data.active || e.data.state !== 'CLINGING') continue;
+      if (e.data.side === 'left') leftClingers++;
+      else if (e.data.side === 'right') rightClingers++;
+      else hoodClingers++;
+    }
+    const wStats = this.progression.getDerivedWeaponStats(this.activeWeaponId);
+    this.onHudUpdate({
+      state: this.state,
+      distance: Math.round(this.player.distance),
+      speedKmh: Math.round(this.player.speed * 3.6),
+      score: Math.round(this.player.score),
+      scrapEarned: this.player.scrapEarned,
+      kills: this.player.kills,
+      combo: this.player.combo,
+      armor: Math.round(this.player.armor),
+      maxArmor: this.player.maxArmor,
+      nitro: this.player.nitro,
+      nitroCap: this.player.nitroCap,
+      nitroActive: this.player.nitroActive,
+      stability: this.player.stability,
+      magAmmo: this.player.magAmmo,
+      magSize: this.player.magSize,
+      reserveAmmo: this.player.ammo,
+      reloading: this.player.reloading,
+      reloadRatio: this.player.reloading ? 1 - Math.max(0, this.player.reloadTimer / wStats.reloadTime) : 1,
+      weaponId: this.activeWeaponId,
+      biomeIndex: this.currentBiomeIdx,
+      biomeNameEs: this.currentBiome.nameEs,
+      biomeNameEn: this.currentBiome.nameEn,
+      leftClingers,
+      rightClingers,
+      hoodClingers,
+      fps: this.fps,
+    });
+  }
+
+  private loop = (now: number): void => {
+    this.rafId = requestAnimationFrame(this.loop);
+    const rawDt = Math.min(0.05, Math.max(0.001, (now - this.lastFrameTime) / 1000));
+    this.lastFrameTime = now;
+    this.time += rawDt;
+
+    this.fpsFrames++;
+    this.fpsAccum += rawDt;
+    if (this.fpsAccum >= 0.5) {
+      this.fps = Math.round(this.fpsFrames / this.fpsAccum);
+      this.fpsFrames = 0;
+      this.fpsAccum = 0;
+    }
+
+    if (this.state === 'PLAYING') {
+      this.accumulator += rawDt;
+      while (this.accumulator >= FIXED_DT) {
+        this.stepSimulation(FIXED_DT);
+        this.accumulator -= FIXED_DT;
+        if (this.state !== 'PLAYING') break;
+      }
+      this.updateVehicleVisuals(rawDt);
+      this.particles.update(
+        rawDt,
+        this.player.speed,
+        this.currentBiome.rainIntensity,
+        this.currentBiome.ashIntensity
+      );
+      this.audio.updateAmbient(
+        Math.min(1, this.player.speed / 50),
+        this.player.nitroActive,
+        this.currentBiome.rainIntensity,
+        true
+      );
+    } else if (this.state === 'MENU') {
+      // Gentle living highway backdrop behind garage showcase
+      this.highway.update(rawDt, 8.5, 0.7, 1.8, this.time);
+      this.particles.update(rawDt, 8.5, 0.25, 0.45);
+      this.updateVehicleVisuals(rawDt);
+      this.audio.updateAmbient(0.1, false, 0.2, false);
+    } else if (this.state === 'GAME_OVER' && this.slowMoTimer > 0) {
+      this.slowMoTimer = Math.max(0, this.slowMoTimer - rawDt);
+      this.particles.update(rawDt * 0.28, this.player.speed * 0.2, this.currentBiome.rainIntensity, 0.5);
+      this.audio.updateAmbient(0, false, this.currentBiome.rainIntensity, false);
+    }
+
+    this.env.update(rawDt, this.currentBiome, this.currentBiomeIdx, (intensity) => {
+      this.bus.emit('LIGHTNING_STRIKE', { intensity });
+    });
+    this.updateCamera(rawDt);
+
+    this.postFX.render(
+      this.time,
+      this.player.nitroActive && this.state === 'PLAYING' ? 1.0 : 0.0,
+      this.player.damageFlash,
+      this.state === 'PLAYING' ? this.player.stability : 0.0
+    );
+
+    this.hudEmitAccum += rawDt;
+    if (this.hudEmitAccum >= 0.05 && this.state === 'PLAYING') {
+      this.hudEmitAccum = 0;
+      this.emitHudSnapshot();
+    }
+  };
+
+  private handleResize = (): void => {
+    const w = window.innerWidth;
+    const h = Math.max(1, window.innerHeight);
+    this.camera.aspect = w / h;
+    this.camera.updateProjectionMatrix();
+    this.renderer.setSize(w, h);
+    this.postFX.resize(w, h);
+  };
+
+  dispose(): void {
+    cancelAnimationFrame(this.rafId);
+    window.removeEventListener('resize', this.handleResize);
+    this.input.dispose();
+    this.clearZombies();
+    this.obstacles.dispose();
+    this.highway.dispose();
+    this.particles.dispose();
+    this.vehicleRig.dispose();
+    this.env.dispose();
+    this.postFX.dispose();
+    this.textures.dispose();
+    this.renderer.dispose();
+  }
+}
