@@ -422,8 +422,64 @@ export function buildVehicle(
     const belt = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.22, 0.04), trimMat);
     belt.position.set(0, 0.15, -0.38);
     scGroup.add(belt);
+    // Chrome skull hood ornament perched atop the V8 blower (Magnum Opus signature!)
+    const skullGroup = new THREE.Group();
+    skullGroup.position.set(0, 0.5, -0.08);
+    const cranium = new THREE.Mesh(new THREE.SphereGeometry(0.11, 10, 8), chromeMat);
+    cranium.scale.set(0.92, 1.05, 1.08);
+    skullGroup.add(cranium);
+    const jaw = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.08, 0.1), chromeMat);
+    jaw.position.set(0, -0.08, -0.03);
+    skullGroup.add(jaw);
+    const eyeSocketGeo = new THREE.SphereGeometry(0.028, 6, 5);
+    const eyeSocketMat = new THREE.MeshBasicMaterial({ color: 0x0a0a0c });
+    for (const ex of [-0.04, 0.04]) {
+      const sock = new THREE.Mesh(eyeSocketGeo, eyeSocketMat);
+      sock.position.set(ex, 0.01, -0.095);
+      skullGroup.add(sock);
+    }
+    scGroup.add(skullGroup);
     bodyGroup.add(scGroup);
     supercharger = scGroup;
+
+    // Magnum Opus 4-blade vertical front ramming tusks
+    const tuskGeo = new THREE.BoxGeometry(0.055, 0.72, 0.24);
+    for (const tx of [-0.66, -0.22, 0.22, 0.66]) {
+      const tusk = new THREE.Mesh(tuskGeo, bareSteelMat);
+      tusk.position.set(tx, 0.62, -halfL - 0.28);
+      tusk.rotation.x = -0.26;
+      bodyGroup.add(tusk);
+      const bladeTip = new THREE.Mesh(new THREE.ConeGeometry(0.045, 0.26, 4), bareSteelMat);
+      bladeTip.rotation.x = -Math.PI * 0.5;
+      bladeTip.position.set(tx, 0.36, -halfL - 0.42);
+      bodyGroup.add(bladeTip);
+    }
+
+    // Bristling welded side armor spikes along front fenders & rear quarters
+    const sideSpikeGeo = new THREE.ConeGeometry(0.042, 0.36, 5);
+    for (const sx of [-1, 1]) {
+      for (const sz of [-1.72, -1.25, -0.82, 0.88, 1.38]) {
+        const sp = new THREE.Mesh(sideSpikeGeo, bareSteelMat);
+        sp.rotation.z = sx * -1.18;
+        sp.rotation.x = -0.18;
+        sp.position.set(sx * 1.12, sz < 0 ? 0.88 : 0.96, sz);
+        bodyGroup.add(sp);
+      }
+      // Twin tall vertical smokestack exhaust pipes behind cabin doors
+      const stack = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.058, 1.18, 10), chromeMat);
+      stack.position.set(sx * 0.96, 1.28, 0.48);
+      bodyGroup.add(stack);
+      const stackRing = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.068, 0.08, 10), rustPlateMat);
+      stackRing.position.set(sx * 0.96, 0.98, 0.48);
+      bodyGroup.add(stackRing);
+      const stackFlame = new THREE.Mesh(flameGeo, flameMat.clone());
+      stackFlame.scale.set(0.55, 0.55, 0.65);
+      stackFlame.rotation.x = -Math.PI / 2;
+      stackFlame.position.set(sx * 0.96, 1.88, 0.48);
+      stackFlame.visible = false;
+      bodyGroup.add(stackFlame);
+      nitroFlames.push(stackFlame);
+    }
 
     // Quad side-exit zoomie exhaust pipes behind EACH front wheel arch + side nitro flames!
     for (const sx of [-1, 1]) {
