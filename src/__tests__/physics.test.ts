@@ -307,7 +307,8 @@ describe('PhysicsSystem', () => {
       );
     }
     const peakSign = Math.sign(player.roll);
-    expect(Math.abs(player.roll)).toBeGreaterThan(0.08);
+    expect(Math.abs(player.roll)).toBeGreaterThan(0.04);
+    expect(Math.abs(player.roll)).toBeLessThan(0.13);
 
     let crossedOpposite = false;
     for (let i = 0; i < 60; i++) {
@@ -317,11 +318,34 @@ describe('PhysicsSystem', () => {
         { steer: 0, nitro: false, brake: false, biomeSpeedMult: 1, stats },
         1 / 60
       );
-      if (Math.sign(player.roll) === -peakSign && Math.abs(player.roll) > 0.015) {
+      if (Math.sign(player.roll) === -peakSign && Math.abs(player.roll) > 0.01) {
         crossedOpposite = true;
       }
     }
     expect(crossedOpposite).toBe(true);
+  });
+
+  it('maintains planted yaw-first turn ratio (yaw >> roll) and never floats chassis off tires', () => {
+    const player = makePlayer();
+    let maxYaw = 0;
+    let maxRoll = 0;
+    let maxSuspY = -Infinity;
+    for (let i = 0; i < 30; i++) {
+      stepPlayerPhysics(
+        player,
+        [],
+        { steer: 1, nitro: false, brake: false, biomeSpeedMult: 1, stats },
+        1 / 60
+      );
+      if (Math.abs(player.yaw) > maxYaw) maxYaw = Math.abs(player.yaw);
+      if (Math.abs(player.roll) > maxRoll) maxRoll = Math.abs(player.roll);
+      if (player.suspY > maxSuspY) maxSuspY = player.suspY;
+    }
+    expect(maxYaw).toBeGreaterThan(0.28);
+    expect(maxRoll).toBeLessThan(0.12);
+    expect(maxYaw).toBeGreaterThan(maxRoll * 2.5);
+    expect(maxSuspY).toBeLessThanOrEqual(0.06);
+    expect(Math.abs(player.stability)).toBeLessThan(0.001);
   });
 
   it('squats rear on Nitro (+pitch) and dives nose on braking/crash (-pitch & -suspY)', () => {

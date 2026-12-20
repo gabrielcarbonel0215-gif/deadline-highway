@@ -4,6 +4,19 @@ Sucesor espiritual moderno de *Zombie Highway* construido en **WebGL2 PBR (Three
 
 ![Icono Deadline Highway](public/icon-512.png)
 
+## Novedades v1.5.0 (Chasis Anclado, Ejes Conectados y Giro con Nariz Real)
+
+- **Pivote de Rolido en el Eje (`chassisPivot`)**: La carrocería ahora pivota alrededor de la altura real de los ejes (`rollCenterY = wheelR`) en lugar del suelo (`y = 0`), manteniendo los pasos de rueda ajustados sobre las llantas durante curvas e impactos.
+- **Suspensión y Bajos Conectados (sin huecos flotantes)**:
+  - **Bandeja inferior negra mate y largueros de chasis**, pasos de rueda semicirculares huecos (`openEnded: true`) con pared interna oscura estrictamente detrás de cada neumático (sin tapar los rines ni radios).
+  - **Ejes sólidos delantero y trasero**, diferencial trasero fundido, **4 amortiguadores coilover** ámbar y **brazos inferiores de control** que se articulan dinámicamente en cada fotograma (`setSuspensionVisual(suspY, roll, pitch)` sin asignaciones en heap).
+  - Compresión vertical acotada (`[-0.12, +0.055]`) para que el chasis se hunda en los golpes y jamás flote separado de las llantas.
+- **Balance Giro (`yaw`) vs Inclinación (`roll`) de Muscle Car Pesado**:
+  - Se redujo drásticamente el balanceo lateral en curvas normales (~2.5°–5°, `±0.04–0.085 rad`) y se eliminó el par falso de vuelco (`counterSteer`) cuando no hay zombis aferrados.
+  - Se corrigió el multiplicador de velocidad lateral en `PhysicsSystem.ts` (`1.18 -> 0.92`) y se potenció la respuesta de la trompa (`maxHeading = 0.36`, `yaw` hasta `±0.44 rad`, ruedas delanteras hasta `0.52 rad`), logrando que primero apunte claramente la nariz hacia el carril.
+  - Las 4 llantas permanecen firmemente apoyadas en el asfalto durante conducción normal; solo se inclina el vehículo completo cuando un vuelco por zombis es inminente (`|stability| > 0.65`).
+- **Cámara sin Contragiro Artificial**: Se eliminó el desplazamiento inverso por `yaw` para que el giro real de la trompa destaque con claridad frente a las líneas rectas de la autopista.
+
 ## Novedades v1.4.0 (Inercia Real, Suspensión con Rebote, Cámara Elástica y Marcas de Derrape)
 
 - **Giro con Pivote Delantero e Inercia Trasera (modelo bicicleta)**: Al cambiar de carril o esquivar, primero gira el eje delantero (`heading`) siguiendo las ruedas y el tren trasero / velocidad lateral (`vx`) lo sigue con inercia dependiente del agarre (menor en lluvia). Se calcula el ángulo real de deslizamiento trasero (`rearSlip`) y sobreviraje (`yaw`).
@@ -40,7 +53,7 @@ Sucesor espiritual moderno de *Zombie Highway* construido en **WebGL2 PBR (Three
 
 ## Instalación del APK en Android
 
-1. Descarga `DeadlineHighway-v1.4.0.apk` desde **Google Drive** (enlazado en la sección **Releases** de este repositorio).
+1. Descarga `DeadlineHighway-v1.5.0.apk` desde **Google Drive** (enlazado en la sección **Releases** de este repositorio).
 2. En tu teléfono Android, abre el archivo descargado.
 3. Si el sistema lo solicita, permite **"Instalar aplicaciones desconocidas"** para tu navegador o gestor de archivos.
 4. Instala y abre **Deadline Highway**. El juego funciona 100% offline en orientación horizontal (landscape).

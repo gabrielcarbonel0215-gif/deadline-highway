@@ -6,7 +6,9 @@ import type { ProceduralTextureLibrary } from '../graphics/ProceduralTextures';
 
 export interface VehicleRig {
   root: THREE.Group;
+  chassisPivot: THREE.Group;
   bodyGroup: THREE.Group;
+  rollCenterY: number;
   wheels: THREE.Group[];
   frontWheels: THREE.Group[];
   nitroFlames: THREE.Mesh[];
@@ -22,7 +24,7 @@ export interface VehicleRig {
   bodyMaterial: THREE.MeshPhysicalMaterial;
   setHeadlightsEnabled(enabled: boolean, strength?: number): void;
   setArmorVisual(ratio: number, braking: boolean): void;
-  setSuspensionVisual(suspY: number): void;
+  setSuspensionVisual(suspY: number, roll?: number, pitch?: number): void;
   dispose(): void;
 }
 
@@ -131,8 +133,20 @@ export function buildVehicle(
 ): VehicleRig {
   const cfg = VEHICLES[id];
   const root = new THREE.Group();
+  const wheelR = id === 'titan' ? 0.5 : id === 'nomad' ? 0.46 : 0.39;
+  const wheelW = id === 'titan' ? 0.38 : 0.32;
+  const rearWheelR = id === 'interceptor' ? wheelR * 1.12 : wheelR;
+  const rearWheelW = id === 'interceptor' ? wheelW * 1.15 : wheelW;
+  const rollCenterY = wheelR;
+  const underY = id === 'viper' ? 0.24 : id === 'interceptor' ? 0.3 : id === 'nomad' ? 0.41 : 0.46;
+
+  const chassisPivot = new THREE.Group();
+  chassisPivot.position.y = rollCenterY;
+  root.add(chassisPivot);
+
   const bodyGroup = new THREE.Group();
-  root.add(bodyGroup);
+  bodyGroup.position.y = -rollCenterY;
+  chassisPivot.add(bodyGroup);
 
   const bodyMaterial = new THREE.MeshPhysicalMaterial({
     color: new THREE.Color(cfg.bodyColor),
@@ -201,8 +215,9 @@ export function buildVehicle(
   const w = cfg.width;
   const l = cfg.length;
   const halfL = l * 0.5;
-  const wheelR = id === 'titan' ? 0.5 : id === 'nomad' ? 0.46 : 0.39;
-  const wheelW = id === 'titan' ? 0.38 : 0.32;
+  const wheelZFront = -l * 0.31;
+  const wheelZRear = l * 0.31;
+  const wheelX = w * 0.49;
 
   // Main lofted aerodynamic body shell
   const hullGeo = buildLoftedCarBody(getVehicleStations(id));
@@ -211,17 +226,71 @@ export function buildVehicle(
   hull.receiveShadow = true;
   bodyGroup.add(hull);
 
-  // Wheel arch flare lips (curved TorusGeometry half-arches)
-  const wheelZFront = -l * 0.31;
-  const wheelZRear = l * 0.31;
-  const archGeo = new THREE.TorusGeometry(wheelR + 0.09, 0.055, 8, 16, Math.PI);
-  archGeo.rotateY(Math.PI / 2);
+  // Sealed matte-black underbody belly pan & longitudinal frame rails (eliminates hollow sky gaps)
+  const underbodyMat = new THREE.MeshStandardMaterial({
+    color: 0x090a0d,
+    roughness: 0.95,
+    metalness: 0.12,
+    side: THREE.DoubleSide,
+  });
+  const bellyPan = new THREE.Mesh(new THREE.BoxGeometry(w * 0.74, 0.14, l * 0.84), underbodyMat);
+  bellyPan.position.set(0, underY + 0.04, 0);
+  bodyGroup.add(bellyPan);
+
   for (const sx of [-1, 1]) {
-    for (const wz of [wheelZFront, wheelZRear]) {
+    const rail = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.12, l * 0.86), trimMat);
+    rail.position.set(sx * w * 0.31, underY + 0.02, 0);
+    bodyGroup.add(rail);
+  }
+
+  // Wheel arch flare lips & recessed semicircular inner wheel-well housings (true per-axle radii)
+  const frontArchGeo = new THREE.TorusGeometry(wheelR + 0.08, 0.052, 8, 16, Math.PI);
+  frontArchGeo.rotateY(Math.PI / 2);
+  const rearArchGeo =
+    rearWheelR === wheelR
+      ? frontArchGeo
+      : (() => {
+          const g = new THREE.TorusGeometry(rearWheelR + 0.08, 0.052, 8, 16, Math.PI);
+          g.rotateY(Math.PI / 2);
+          return g;
+        })();
+
+  const frontWellGeo = new THREE.CylinderGeometry(wheelR + 0.075, wheelR + 0.075, wheelW * 1.08, 14, 1, true, 0, Math.PI);
+  frontWellGeo.rotateZ(Math.PI / 2);
+  const rearWellGeo =
+    rearWheelR === wheelR && rearWheelW === wheelW
+      ? frontWellGeo
+      : (() => {
+          const g = new THREE.CylinderGeometry(rearWheelR + 0.075, rearWheelR + 0.075, rearWheelW * 1.08, 14, 1, true, 0, Math.PI);
+          g.rotateZ(Math.PI / 2);
+          return g;
+        })();
+
+  const frontBackGeo = new THREE.CircleGeometry(wheelR + 0.075, 14, 0, Math.PI);
+  const rearBackGeo =
+    rearWheelR === wheelR
+      ? frontBackGeo
+      : new THREE.CircleGeometry(rearWheelR + 0.075, 14, 0, Math.PI);
+
+  for (const sx of [-1, 1]) {
+    for (const [wz, r, ww, archGeo, wellGeo, backGeo] of [
+      [wheelZFront, wheelR, wheelW, frontArchGeo, frontWellGeo, frontBackGeo],
+      [wheelZRear, rearWheelR, rearWheelW, rearArchGeo, rearWellGeo, rearBackGeo],
+    ] as [number, number, number, THREE.TorusGeometry, THREE.CylinderGeometry, THREE.CircleGeometry][]) {
       const arch = new THREE.Mesh(archGeo, trimMat);
-      arch.position.set(sx * (w * 0.49), wheelR + 0.03, wz);
+      arch.position.set(sx * (w * 0.49), r + 0.02, wz);
       arch.castShadow = true;
       bodyGroup.add(arch);
+
+      const well = new THREE.Mesh(wellGeo, underbodyMat);
+      well.position.set(sx * (wheelX - ww * 0.12), r + 0.02, wz);
+      bodyGroup.add(well);
+
+      // Inboard dark wheel-well inner wall strictly behind the tire so spokes are never occluded
+      const innerWall = new THREE.Mesh(backGeo, underbodyMat);
+      innerWall.rotation.y = sx > 0 ? Math.PI / 2 : -Math.PI / 2;
+      innerWall.position.set(sx * (wheelX - ww * 0.58), r + 0.02, wz);
+      bodyGroup.add(innerWall);
     }
   }
 
@@ -583,9 +652,43 @@ export function buildVehicle(
   // Detailed LatheGeometry wheels with Mad Max muscle rake stance & spiked steel hubs
   const wheels: THREE.Group[] = [];
   const frontWheels: THREE.Group[] = [];
-  const wheelX = w * 0.49;
   const rimCol = id === 'viper' ? 0xb5bbc2 : 0x5c6066;
   const hubSpikeGeo = new THREE.ConeGeometry(0.052, 0.16, 6);
+
+  // Connected suspension hardware (stays bolted to wheels and articulates dynamically with chassisPivot)
+  const axleLen = wheelX * 2 - wheelW * 0.45;
+  const frontAxle = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.052, axleLen, 8), trimMat);
+  frontAxle.rotation.z = Math.PI / 2;
+  frontAxle.position.set(0, wheelR, wheelZFront);
+  root.add(frontAxle);
+
+  const rearAxle = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.052, axleLen, 8), trimMat);
+  rearAxle.rotation.z = Math.PI / 2;
+  rearAxle.position.set(0, rearWheelR, wheelZRear);
+  root.add(rearAxle);
+
+  const rearDiff = new THREE.Mesh(new THREE.SphereGeometry(0.135, 10, 8), trimMat);
+  rearDiff.position.set(0, rearWheelR, wheelZRear);
+  root.add(rearDiff);
+
+  const coilMat = new THREE.MeshStandardMaterial({
+    color: 0xd97706,
+    roughness: 0.42,
+    metalness: 0.45,
+  });
+  const damperGeo = new THREE.CylinderGeometry(0.032, 0.028, 1, 7);
+  const coilGeo = new THREE.CylinderGeometry(0.052, 0.052, 0.52, 7);
+  const armGeo = new THREE.BoxGeometry(0.068, 1, 0.075);
+
+  interface SuspCorner {
+    sx: number;
+    wz: number;
+    r: number;
+    ww: number;
+    strutGroup: THREE.Group;
+    armMesh: THREE.Mesh;
+  }
+  const suspCorners: SuspCorner[] = [];
 
   for (const [wx, wz, isFront] of [
     [-wheelX, wheelZFront, true],
@@ -593,8 +696,8 @@ export function buildVehicle(
     [-wheelX, wheelZRear, false],
     [wheelX, wheelZRear, false],
   ] as [number, number, boolean][]) {
-    const r = !isFront && id === 'interceptor' ? wheelR * 1.12 : wheelR;
-    const ww = !isFront && id === 'interceptor' ? wheelW * 1.15 : wheelW;
+    const r = isFront ? wheelR : rearWheelR;
+    const ww = isFront ? wheelW : rearWheelW;
     const wh = buildCarWheel(r, ww, rimCol, true);
     wh.position.set(wx, r, wz);
     // Outward-facing spiked steel wheel hub
@@ -606,6 +709,17 @@ export function buildVehicle(
     root.add(wh);
     wheels.push(wh);
     if (isFront) frontWheels.push(wh);
+
+    const strutGroup = new THREE.Group();
+    const damper = new THREE.Mesh(damperGeo, bareSteelMat);
+    const coil = new THREE.Mesh(coilGeo, coilMat);
+    strutGroup.add(damper, coil);
+    root.add(strutGroup);
+
+    const armMesh = new THREE.Mesh(armGeo, trimMat);
+    root.add(armMesh);
+
+    suspCorners.push({ sx: side, wz, r, ww, strutGroup, armMesh });
   }
 
   // Grounded AO contact shadow underneath vehicle (GTA V-style weight!)
@@ -658,16 +772,66 @@ export function buildVehicle(
     }
   };
 
-  const setSuspensionVisual = (suspY: number) => {
-    const sc = Math.max(0.84, Math.min(1.16, 1 + suspY * 0.45));
+  // Preallocated vectors for zero-allocation suspension linkage updates
+  const _pA = new THREE.Vector3();
+  const _pB = new THREE.Vector3();
+  const _dir = new THREE.Vector3();
+  const _up = new THREE.Vector3(0, 1, 0);
+
+  const setSuspensionVisual = (suspY: number, roll = 0, pitch = 0) => {
+    const clampedSusp = Math.max(-0.12, Math.min(0.055, suspY));
+    const sc = Math.max(0.88, Math.min(1.12, 1 + clampedSusp * 0.45));
     shadowPlane.scale.set(sc, sc, 1);
     const mat = shadowPlane.material as THREE.MeshBasicMaterial;
-    mat.opacity = Math.max(0.55, Math.min(0.96, 0.85 - suspY * 0.9));
+    mat.opacity = Math.max(0.62, Math.min(0.95, 0.85 - clampedSusp * 0.9));
+
+    const cosR = Math.cos(roll);
+    const sinR = Math.sin(roll);
+    const sinP = Math.sin(pitch);
+
+    for (let i = 0; i < suspCorners.length; i++) {
+      const c = suspCorners[i];
+      // Coilover strut linking wheel hub inner collar to upper chassis shock tower
+      _pA.set(c.sx * (wheelX - c.ww * 0.36), c.r + 0.02, c.wz);
+      const slx = c.sx * w * 0.34;
+      const sly = 0.28;
+      _pB.set(
+        slx * cosR - sly * sinR,
+        rollCenterY + clampedSusp + slx * sinR + sly * cosR - c.wz * sinP,
+        c.wz
+      );
+      _dir.subVectors(_pB, _pA);
+      const strutLen = Math.max(0.05, _dir.length());
+      c.strutGroup.position.addVectors(_pA, _pB).multiplyScalar(0.5);
+      c.strutGroup.scale.set(1, strutLen, 1);
+      _dir.divideScalar(strutLen);
+      c.strutGroup.quaternion.setFromUnitVectors(_up, _dir);
+
+      // Lower control arm linking wheel knuckle to inner frame rail
+      _pA.set(c.sx * (wheelX - c.ww * 0.28), c.r - 0.03, c.wz);
+      const alx = c.sx * w * 0.2;
+      const aly = underY - rollCenterY;
+      _pB.set(
+        alx * cosR - aly * sinR,
+        rollCenterY + clampedSusp + alx * sinR + aly * cosR - c.wz * sinP,
+        c.wz
+      );
+      _dir.subVectors(_pB, _pA);
+      const armLen = Math.max(0.05, _dir.length());
+      c.armMesh.position.addVectors(_pA, _pB).multiplyScalar(0.5);
+      c.armMesh.scale.set(1, armLen, 1);
+      _dir.divideScalar(armLen);
+      c.armMesh.quaternion.setFromUnitVectors(_up, _dir);
+    }
   };
+
+  setSuspensionVisual(0, 0, 0);
 
   return {
     root,
+    chassisPivot,
     bodyGroup,
+    rollCenterY,
     wheels,
     frontWheels,
     nitroFlames,

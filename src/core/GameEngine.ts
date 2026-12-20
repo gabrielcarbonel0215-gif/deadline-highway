@@ -437,11 +437,11 @@ export class GameEngine {
 
     this.vehicleRig.root.position.set(0, 0, 0);
     this.vehicleRig.root.rotation.set(0, 0, 0);
-    this.vehicleRig.bodyGroup.position.y = 0;
-    this.vehicleRig.bodyGroup.rotation.set(0, 0, 0);
+    this.vehicleRig.chassisPivot.position.set(0, this.vehicleRig.rollCenterY, 0);
+    this.vehicleRig.chassisPivot.rotation.set(0, 0, 0);
     this.vehicleRig.setHeadlightsEnabled(startIdx >= 1, startIdx === 2 ? 1.2 : 0.95);
     this.vehicleRig.setArmorVisual(1, false);
-    this.vehicleRig.setSuspensionVisual(0);
+    this.vehicleRig.setSuspensionVisual(0, 0, 0);
 
     // Spawn an opening row far ahead so the highway immediately looks alive
     const row = this.director.generateObstacleRow(100, 'BUILDUP', 1.0);
@@ -477,11 +477,11 @@ export class GameEngine {
     this.camZ = 8.4;
     this.vehicleRig.root.position.set(0, 0, 0);
     this.vehicleRig.root.rotation.set(0, 0, 0);
-    this.vehicleRig.bodyGroup.position.y = 0;
-    this.vehicleRig.bodyGroup.rotation.set(0, 0, 0);
+    this.vehicleRig.chassisPivot.position.set(0, this.vehicleRig.rollCenterY, 0);
+    this.vehicleRig.chassisPivot.rotation.set(0, 0, 0);
     this.vehicleRig.setHeadlightsEnabled(startIdx >= 1, startIdx === 2 ? 1.2 : 0.95);
     this.vehicleRig.setArmorVisual(1, false);
-    this.vehicleRig.setSuspensionVisual(0);
+    this.vehicleRig.setSuspensionVisual(0, 0, 0);
     this.setState('MENU');
   }
 
@@ -800,9 +800,9 @@ export class GameEngine {
           this.vehicleRig.bodyGroup.add(entry.rig.root);
           const local = getLocalClingAnchor(z.side, z.slot, this.derivedStats.width, this.derivedStats.length);
           entry.rig.root.position.set(local.x, local.y, local.z);
-          this.player.suspVel -= 1.45;
-          this.player.rollVel += (z.side === 'left' ? 1 : z.side === 'right' ? -1 : 0) * 2.6;
-          this.player.pitchVel += z.side === 'hood' ? -1.6 : -0.4;
+          this.player.suspVel -= 1.2;
+          this.player.rollVel += (z.side === 'left' ? 1 : z.side === 'right' ? -1 : 0) * 1.0;
+          this.player.pitchVel += z.side === 'hood' ? -1.1 : -0.3;
           this.bus.emit('ZOMBIE_CLING', { archetype: z.archetype, side: z.side, slot: z.slot });
           animateZombieRig(entry.rig, z, this.time, true);
           continue;
@@ -817,8 +817,8 @@ export class GameEngine {
           this.player.combo += 1;
           this.player.comboTimer = COMBO_DURATION;
           if (this.player.combo > this.player.maxCombo) this.player.maxCombo = this.player.combo;
-          this.player.suspVel += 1.5;
-          this.player.pitchVel += 1.0;
+          this.player.suspVel -= 0.85;
+          this.player.pitchVel += 0.55;
           this.shakeIntensity = Math.max(this.shakeIntensity, 0.24);
           this.audio.playCrash();
           void this.native.haptic('medium');
@@ -846,9 +846,9 @@ export class GameEngine {
         this.awardKill(z, 'scrape');
         totalScrap += ZOMBIES[z.archetype].scrapReward * 2;
       }
-      this.player.suspVel -= 1.6;
-      this.player.rollVel += (s.side === 'left' ? -1 : 1) * 2.4;
-      this.player.pitchVel -= 0.7;
+      this.player.suspVel -= 1.3;
+      this.player.rollVel += (s.side === 'left' ? -1 : 1) * 1.1;
+      this.player.pitchVel -= 0.55;
       this.player.hitstopTimer = 0.045;
       this.bus.emit('SCRAPE_KILL', {
         count: s.zombiesScraped.length,
@@ -954,9 +954,15 @@ export class GameEngine {
   private updateVehicleVisuals(dt: number): void {
     this.vehicleRig.root.position.x = this.player.x;
     this.vehicleRig.root.rotation.y = this.player.yaw;
-    this.vehicleRig.bodyGroup.position.y = this.player.suspY;
-    this.vehicleRig.bodyGroup.rotation.z = this.player.roll;
-    this.vehicleRig.bodyGroup.rotation.x = this.player.pitch;
+    // Whole-vehicle tip ONLY when zombie rollover is genuinely imminent (|stability| > 0.65)
+    const absStab = Math.abs(this.player.stability);
+    const tipT = absStab > 0.65 ? Math.min(1, (absStab - 0.65) / 0.35) : 0;
+    this.vehicleRig.root.rotation.z = -Math.sign(this.player.stability) * tipT * 0.22;
+    this.vehicleRig.root.position.y = tipT * 0.14;
+
+    this.vehicleRig.chassisPivot.position.y = this.vehicleRig.rollCenterY + this.player.suspY;
+    this.vehicleRig.chassisPivot.rotation.z = this.player.roll;
+    this.vehicleRig.chassisPivot.rotation.x = this.player.pitch;
 
     // Spin wheels proportionally to speed (YXZ order lets front wheels steer around Y and spin around X)
     const wheelSpin = this.player.speed * dt * 2.4;
@@ -965,7 +971,7 @@ export class GameEngine {
       wh.rotation.x -= wheelSpin;
     }
     for (const fw of this.vehicleRig.frontWheels) {
-      fw.rotation.y = -this.player.steerAngle * 0.95 - this.player.rearSlip * 0.75;
+      fw.rotation.y = -this.player.steerAngle * 0.95 - this.player.rearSlip * 0.55;
     }
 
     // Subtle Mad Max V8 supercharger engine rev vibration & nitro throttle kick
@@ -993,12 +999,12 @@ export class GameEngine {
     this.vehicleRig.muzzleMeshRight.visible = this.muzzleTimerRight > 0;
     this.vehicleRig.muzzleMeshTop.visible = this.muzzleTimerTop > 0;
 
-    // Dead Space-style diegetic rear armor bar & brake lights + suspension contact shadow
+    // Dead Space-style diegetic rear armor bar & brake lights + articulating suspension/axles
     this.vehicleRig.setArmorVisual(
       this.player.armor / Math.max(1, this.player.maxArmor),
       this.lastBrake && this.state === 'PLAYING'
     );
-    this.vehicleRig.setSuspensionVisual(this.player.suspY);
+    this.vehicleRig.setSuspensionVisual(this.player.suspY, this.player.roll, this.player.pitch);
   }
 
   private updateCamera(dt: number): void {
@@ -1024,8 +1030,8 @@ export class GameEngine {
     }
 
     // Independent spring-damped chase camera with trailing lateral lag & level horizon
-    // FIXED sign: positive yaw shifts target camera slightly left/right to expose the car's side slip
-    const targetCamX = this.player.x * 0.74 + this.player.yaw * 1.65;
+    // No counter-yaw swing so the car's front-nose turn reads unmistakably against the straight highway
+    const targetCamX = this.player.x * 0.8;
     const camAx = (targetCamX - this.camX) * 14.0 - this.camVx * 6.2;
     this.camVx += camAx * dt;
     this.camX += this.camVx * dt;
@@ -1041,7 +1047,7 @@ export class GameEngine {
     this.camLookTarget.set(this.camLookX, 1.25, -14);
     this.camera.lookAt(this.camLookTarget);
     // Nearly level horizon so the car's own suspension roll reads crisply against the asphalt!
-    this.camera.rotation.z = -this.camVx * 0.0038 - this.player.stability * 0.045;
+    this.camera.rotation.z = -this.camVx * 0.0032 - this.player.stability * 0.03;
 
     const targetFov = this.player.nitroActive ? 74 : 60 + Math.min(8, (this.player.speed - 32) * 0.35);
     this.camera.fov += (targetFov - this.camera.fov) * Math.min(1, dt * 6);
