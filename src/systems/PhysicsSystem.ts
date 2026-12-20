@@ -44,7 +44,22 @@ export interface ScrapeHitResult {
 export interface CollisionStepResult {
   scrapes: ScrapeHitResult[];
   nearMisses: ObstacleData[];
-  crashes: { obstacle: ObstacleData; damage: number; fatal: boolean; smashed: boolean }[];
+  crashes: {
+    obstacle: ObstacleData;
+    damage: number;
+    fatal: boolean;
+    smashed: boolean;
+    contactX: number;
+    contactZ: number;
+    isGlancing: boolean;
+    heavy: boolean;
+  }[];
+  sideGrinds: {
+    obstacle: ObstacleData;
+    contactX: number;
+    contactZ: number;
+    pushDir: number;
+  }[];
   supplies: ObstacleData[];
   repairs: ObstacleData[];
   rolloverFatal: boolean;
@@ -145,10 +160,10 @@ export function stepPlayerPhysics(
 
   const headingLatSpeed =
     -Math.sin(player.heading) *
-    Math.max(44, player.speed * 0.94) *
+    Math.max(38, player.speed * 0.96) *
     (0.88 + 0.12 * stats.handling);
   const targetVx = headingLatSpeed + zombieNetPull * 0.65;
-  const grip = (player.nitroActive ? 9.8 : 11.0) * (1 - wetness * 0.18) * (0.76 + 0.24 * stats.handling);
+  const grip = (player.nitroActive ? 9.5 : 10.5) * (1 - wetness * 0.18) * (0.76 + 0.24 * stats.handling);
   player.vx += (targetVx - player.vx) * clamp(grip * dt, 0, 1);
 
   player.x += player.vx * dt;
@@ -268,20 +283,22 @@ export function evaluateObstacleCollisions(
     scrapes: [],
     nearMisses: [],
     crashes: [],
+    sideGrinds: [],
     supplies: [],
     repairs: [],
     rolloverFatal: player.rolloverTimer >= ROLLOVER_GRACE_SEC,
     gameOverReason: player.rolloverTimer >= ROLLOVER_GRACE_SEC ? 'rollover' : null,
   };
 
-  const pHalfW = stats.width * 0.44;
-  const pHalfL = stats.length * 0.44;
+  const pHalfW = stats.width * 0.46;
+  const pHalfL = stats.length * 0.46;
+  const limitX = ROAD_HALF_WIDTH - stats.width * 0.5 - 0.15;
 
   for (const obs of obstacles) {
-    if (!obs.active) continue;
+    if (!obs.active || obs.knocked) continue;
 
-    const oHalfW = obs.width * 0.47;
-    const oHalfL = obs.length * 0.47;
+    const oHalfW = obs.width * 0.48;
+    const oHalfL = obs.length * 0.48;
 
     // Z overlap check (player sits at z = 0)
     const dz = Math.abs(obs.z);
@@ -311,59 +328,133 @@ export function evaluateObstacleCollisions(
       continue;
     }
 
-    // 1. Direct Crash Zone (with glancing edge-hit forgiveness)
+    // 1. Direct Solid Crash Zone (zero ghosting!)
     if (absDx < crashDist) {
-      if (obs.hit) continue;
+      const overlap = crashDist - absDx;
+      // Direction pointing FROM obstacle TOWARD player
+      const pushDir = absDx < 0.08 ? (player.x > 0 ? -1 : 1) : dx > 0 ? -1 : 1;
+      const contactX = player.x - pushDir * pHalfW * 0.9;
+      const contactZ = clamp(obs.z * 0.5, -pHalfL, pHalfL);
+      const isHeavy = obs.type === 'bus' || obs.type === 'barricade';
+
+      // Case A: Already hit obstacle -> keep solid side push-out on heavy buses/barricades
+      if (obs.hit) {
+        if (isHeavy) {
+          player.x = clamp(obs.x + pushDir * (crashDist + 0.04), -limitX, limitX);
+          if (player.vx * pushDir < 0) player.vx = pushDir * 3.5;
+          player.suspVel -= 0.25;
+          result.sideGrinds.push({ obstacle: obs, contactX, contactZ, pushDir });
+        }
+        continue;
+      }
+
+      // Case B: First contact
       obs.hit = true;
 
-      // Explosive barrel explodes on impact
+      // Explosive barrel explodes cleanly on impact
       if (obs.explosive) {
         obs.active = false;
         player.suspVel -= 1.8;
         player.pitchVel -= 1.2;
         const damage = player.invulnTimer > 0 ? 0 : Math.round(22 / Math.max(0.7, stats.ramPower * 0.6 + 0.6));
-        result.crashes.push({ obstacle: obs, damage, fatal: false, smashed: true });
+        result.crashes.push({
+          obstacle: obs,
+          damage,
+          fatal: false,
+          smashed: true,
+          contactX,
+          contactZ,
+          isGlancing: false,
+          heavy: false,
+        });
         continue;
       }
 
-      // Titan / Nitro can smash destructible barricades cleanly
+      // Titan / Nitro can smash destructible barricades flying away visibly!
       const canSmash = obs.destructible && (player.nitroActive || stats.ramPower >= 1.15);
       if (canSmash) {
-        obs.active = false;
+        obs.knocked = true;
+        obs.y = 0;
+        obs.vx = -pushDir * 9.5;
+        obs.vy = 5.4;
+        obs.vz = -player.speed * 0.35;
+        obs.spinVel = pushDir * 6.5;
+        obs.tumbleVel = 4.2;
         player.suspVel -= 1.8;
         player.pitchVel -= 1.2;
-        const damage = Math.round(player.nitroActive ? 6 : 10);
-        result.crashes.push({ obstacle: obs, damage, fatal: false, smashed: true });
+        const damage = player.invulnTimer > 0 ? 0 : Math.round(player.nitroActive ? 6 : 10);
+        result.crashes.push({
+          obstacle: obs,
+          damage,
+          fatal: false,
+          smashed: true,
+          contactX,
+          contactZ,
+          isGlancing: false,
+          heavy: false,
+        });
         continue;
       }
 
-      if (player.invulnTimer > 0) {
-        continue;
+      const isGlancing = overlap < 0.5;
+
+      // Physical separation & Mad Max knock-away (ALWAYS runs even during invulnTimer!)
+      if (isHeavy) {
+        player.x = clamp(obs.x + pushDir * (crashDist + 0.05), -limitX, limitX);
+        player.vx = pushDir * Math.max(9.5, Math.abs(player.vx) * 0.7);
+        player.suspVel -= isGlancing ? 1.8 : 2.8;
+        player.pitchVel -= isGlancing ? 1.3 : 2.6;
+        player.rollVel += -pushDir * (isGlancing ? 1.2 : 1.7);
+        player.yawVel += -pushDir * (isGlancing ? 1.8 : 2.3);
+      } else {
+        // Abandoned sedans, police cars, burning cars fly & spin aside on impact
+        obs.knocked = true;
+        obs.y = 0;
+        if (isGlancing) {
+          obs.vx = -pushDir * 8.5;
+          obs.vy = 1.2;
+          obs.vz = -player.speed * 0.15;
+          obs.spinVel = pushDir * 3.2;
+          obs.tumbleVel = 0.6;
+          player.x = clamp(player.x + pushDir * overlap * 0.9, -limitX, limitX);
+          player.vx = pushDir * Math.max(7.5, Math.abs(player.vx) * 0.65);
+          player.suspVel -= 1.6;
+          player.pitchVel -= 1.2;
+          player.rollVel += -pushDir * 1.2;
+          player.yawVel += -pushDir * 1.8;
+        } else {
+          obs.vx = -pushDir * (13.5 + stats.ramPower * 5.0);
+          obs.vy = 2.8;
+          obs.vz = -player.speed * 0.42;
+          obs.spinVel = pushDir * 5.5;
+          obs.tumbleVel = 2.2;
+          player.vx += pushDir * 6.0;
+          player.suspVel -= 2.6;
+          player.pitchVel -= 2.4;
+          player.rollVel += -pushDir * 1.6;
+          player.yawVel += -pushDir * 2.2;
+        }
       }
 
-      const overlap = crashDist - absDx;
-      const isGlancing = overlap < 0.42;
       const speedFactor = clamp(player.speed / 36, 0.72, 1.45);
       const baseDmg = isGlancing
-        ? (obs.type === 'bus' ? 16 : 12)
-        : (obs.type === 'bus' ? 44 : obs.type === 'barricade' ? 24 : 32);
-      const damage = Math.round(baseDmg * speedFactor / (0.88 + stats.ramPower * 0.28));
-      const sideSign = dx > 0 ? 1 : -1;
-      if (isGlancing) {
-        player.suspVel -= 1.6;
-        player.pitchVel -= 1.1;
-        player.rollVel += sideSign * 1.2;
-        player.yawVel += sideSign * 1.8;
-        // Gentle deflection nudge away from the clipped edge
-        player.vx += -sideSign * 4.2;
-      } else {
-        player.suspVel -= 2.4;
-        player.pitchVel -= 2.0;
-        player.rollVel += sideSign * 1.6;
-        player.yawVel += sideSign * 2.2;
-      }
+        ? (obs.type === 'bus' ? 18 : 13)
+        : (obs.type === 'bus' ? 48 : obs.type === 'barricade' ? 28 : 34);
+      const damage =
+        player.invulnTimer > 0
+          ? 0
+          : Math.round(baseDmg * speedFactor / (0.88 + stats.ramPower * 0.28));
       const fatal = player.armor - damage <= 0;
-      result.crashes.push({ obstacle: obs, damage, fatal, smashed: false });
+      result.crashes.push({
+        obstacle: obs,
+        damage,
+        fatal,
+        smashed: false,
+        contactX,
+        contactZ,
+        isGlancing,
+        heavy: isHeavy,
+      });
       continue;
     }
 

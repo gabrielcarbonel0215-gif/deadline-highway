@@ -88,8 +88,11 @@ export interface HudSnapshot {
   leftClingers: number;
   rightClingers: number;
   hoodClingers: number;
+  introRatio: number;
   fps: number;
 }
+
+const INTRO_DURATION = 2.0;
 
 export class GameEngine {
   readonly bus = new EventBus();
@@ -126,6 +129,11 @@ export class GameEngine {
 
   private zombieSpawnTimer = 1.6;
   private obstacleSpawnTimer = 1.4;
+  private introTimer = 0;
+  private bootFrames = 0;
+  private bootStartMs = performance.now();
+  private bootReady = false;
+  private onBootReadyCb?: () => void;
   private muzzleTimerLeft = 0;
   private muzzleTimerRight = 0;
   private muzzleTimerTop = 0;
@@ -155,6 +163,11 @@ export class GameEngine {
   private onHudUpdate?: (snap: HudSnapshot) => void;
   private onStateChange?: (state: GameState) => void;
   private hudEmitAccum = 0;
+
+  onBootReady(cb: () => void): void {
+    this.onBootReadyCb = cb;
+    if (this.bootReady) cb();
+  }
 
   constructor(private container: HTMLElement) {
     const settings = this.progression.getSettings();
@@ -454,11 +467,13 @@ export class GameEngine {
     this.lastSteer = 0;
 
     this.player = this.createFreshPlayerState();
+    this.introTimer = INTRO_DURATION;
+    this.player.speed = Math.round(this.derivedStats.maxSpeed * 0.48);
     const startIdx = this.debugBiomeOverride ?? 0;
     this.currentBiomeIdx = startIdx;
     this.currentBiome = BIOMES[startIdx];
-    this.zombieSpawnTimer = 0.8;
-    this.obstacleSpawnTimer = 0.9;
+    this.zombieSpawnTimer = 2.3;
+    this.obstacleSpawnTimer = 2.1;
     this.shakeIntensity = 0;
     this.slowMoTimer = 0;
     this.runStartTime = this.time;
@@ -479,9 +494,8 @@ export class GameEngine {
     this.vehicleRig.setArmorVisual(1, false);
     this.vehicleRig.setSuspensionVisual(0, 0, 0);
 
-    // Pre-spawn 2 staggered opening rows so high-speed action begins immediately
-    this.obstacles.spawnRow(this.director.generateObstacleRow(100, 'BUILDUP', 1.0), -105);
-    this.obstacles.spawnRow(this.director.generateObstacleRow(160, 'BUILDUP', 1.0), -165);
+    // Opening traffic row placed ahead so the 2.0s launch cinematic corridor is dramatic & clean
+    this.obstacles.spawnRow(this.director.generateObstacleRow(120, 'BUILDUP', 1.0), -175);
 
     this.setState('PLAYING');
     this.emitHudSnapshot();
@@ -502,6 +516,7 @@ export class GameEngine {
     this.clearZombies();
     this.obstacles.clear();
     this.particles.clearTracks();
+    this.introTimer = 0;
     const startIdx = this.debugBiomeOverride ?? 0;
     this.currentBiomeIdx = startIdx;
     this.currentBiome = BIOMES[startIdx];
@@ -677,8 +692,19 @@ export class GameEngine {
     }
 
     const input = this.input.sample();
-    this.lastBrake = input.brake;
-    this.lastSteer = input.steer;
+    const inIntro = this.introTimer > 0;
+    if (inIntro) {
+      this.introTimer = Math.max(0, this.introTimer - dt);
+    }
+    const lockControls = inIntro && this.introTimer > 0.35;
+    const effSteer = lockControls ? 0 : input.steer;
+    const effBrake = lockControls ? false : input.brake;
+    const effNitro = lockControls ? false : input.nitro;
+    if (inIntro) {
+      this.player.invulnTimer = Math.max(this.player.invulnTimer, 0.2);
+    }
+    this.lastBrake = effBrake;
+    this.lastSteer = effSteer;
     const dir = this.director.update(dt, this.player.distance, this.player.armor / Math.max(1, this.player.maxArmor));
 
     const effectiveBiomeIdx = this.debugBiomeOverride ?? dir.biomeIndex;
@@ -695,9 +721,9 @@ export class GameEngine {
       this.player,
       this.zombies.map((e) => e.data),
       {
-        steer: input.steer,
-        nitro: input.nitro,
-        brake: input.brake,
+        steer: effSteer,
+        nitro: effNitro,
+        brake: effBrake,
         biomeSpeedMult: effectiveBiome.speedMultiplier,
         roadWetness: effectiveBiome.roadWetness,
         stats: this.derivedStats,
@@ -956,16 +982,26 @@ export class GameEngine {
       if (cr.obstacle.explosive) {
         this.triggerChainExplosion(cr.obstacle.x, cr.obstacle.z, 6.2, 'barrel');
       }
-      if (cr.smashed) {
-        this.particles.emitSparks(cr.obstacle.x, 0.8, cr.obstacle.z, 24, 0, 0xffaa33);
-        this.shakeIntensity = Math.max(this.shakeIntensity, 0.35);
-      }
+      // Visceral impact feedback on EVERY physical crash (never silent/ghosted!)
+      this.particles.emitSparks(cr.contactX, 0.85, cr.contactZ, cr.isGlancing ? 18 : 30, 0, 0xffaa33);
+      this.particles.emitSmoke(cr.contactX, 1.0, cr.contactZ, cr.isGlancing ? 2 : 4, true);
+      this.shakeIntensity = Math.max(
+        this.shakeIntensity,
+        cr.smashed ? 0.36 : cr.isGlancing ? 0.26 : 0.48
+      );
+      this.player.hitstopTimer = Math.max(
+        this.player.hitstopTimer,
+        cr.smashed ? 0.025 : cr.isGlancing ? 0.022 : 0.045
+      );
+      this.audio.playCrash();
+      void this.native.haptic(cr.isGlancing ? 'medium' : 'heavy');
+
       if (cr.damage > 0) {
         if (!cr.smashed) notifyCompanionDamage(this.companionState);
         this.player.armor = Math.max(0, this.player.armor - cr.damage);
-        this.player.damageFlash = 1.0;
-        this.player.invulnTimer = cr.smashed ? 0.35 : 1.05;
-        this.player.speed *= cr.smashed ? 0.92 : 0.65;
+        this.player.damageFlash = cr.isGlancing ? 0.65 : 1.0;
+        this.player.invulnTimer = cr.smashed ? 0.3 : 0.55;
+        this.player.speed *= cr.smashed ? 0.9 : cr.isGlancing ? 0.8 : 0.56;
         this.bus.emit('DAMAGE_TAKEN', {
           amount: cr.damage,
           source: 'crash',
@@ -977,6 +1013,11 @@ export class GameEngine {
           return;
         }
       }
+    }
+
+    for (const sg of col.sideGrinds) {
+      this.particles.emitSparks(sg.contactX, 0.8, sg.contactZ, 4, sg.pushDir, 0xffbb44);
+      this.shakeIntensity = Math.max(this.shakeIntensity, 0.14);
     }
 
     // Mad Max mechanic companion: field welding auto-repair + scrap harpoon assist
@@ -1059,8 +1100,9 @@ export class GameEngine {
     }
 
     // Nitro exhaust flames (rear + side zoomies + titan smokestacks)
+    const introKick = this.introTimer > 0 && this.introTimer <= 0.35;
     for (const flame of this.vehicleRig.nitroFlames) {
-      flame.visible = this.player.nitroActive && this.state === 'PLAYING';
+      flame.visible = (this.player.nitroActive || introKick) && this.state === 'PLAYING';
       if (flame.visible) {
         flame.scale.set(1 + Math.random() * 0.25, 1 + Math.random() * 0.25, 0.85 + Math.random() * 0.55);
       }
@@ -1114,6 +1156,38 @@ export class GameEngine {
       return;
     }
 
+    // Rolling-start V8 launch cinematic sweep (low rear-3/4 -> standard chase view)
+    if (this.introTimer > 0) {
+      const progress = Math.max(0, Math.min(1, 1 - this.introTimer / INTRO_DURATION));
+      const e = 1 - Math.pow(1 - progress, 3);
+      const startX = 2.9;
+      const startY = 1.55;
+      const startZ = 5.1;
+      const endX = this.player.x * 0.8;
+      const endY = 3.55;
+      const endZ = 8.4;
+
+      this.camX = startX + (endX - startX) * e;
+      this.camY = startY + (endY - startY) * e;
+      this.camZ = startZ + (endZ - startZ) * e;
+      this.camVx = 0;
+      this.camLookX = this.player.x * 0.56 * e;
+
+      this.camera.position.set(this.camX + sx, this.camY + sy, this.camZ);
+      this.camLookTarget.set(
+        this.camLookX,
+        1.15 + (1.25 - 1.15) * e,
+        -2.5 + (-14 - -2.5) * e
+      );
+      this.camera.lookAt(this.camLookTarget);
+      this.camera.rotation.z = (1 - e) * -0.04;
+
+      const introFov = 52 + (58 - 52) * e;
+      this.camera.fov += (introFov - this.camera.fov) * Math.min(1, dt * 8);
+      this.camera.updateProjectionMatrix();
+      return;
+    }
+
     // Independent spring-damped chase camera with trailing lateral lag & level horizon
     // No counter-yaw swing so the car's front-nose turn reads unmistakably against the straight highway
     const targetCamX = this.player.x * 0.8;
@@ -1134,7 +1208,7 @@ export class GameEngine {
     // Nearly level horizon so the car's own suspension roll reads crisply against the asphalt!
     this.camera.rotation.z = -this.camVx * 0.0032 - this.player.stability * 0.03;
 
-    const targetFov = this.player.nitroActive ? 76 : 63 + Math.min(9, Math.max(0, this.player.speed - 36) * 0.35);
+    const targetFov = this.player.nitroActive ? 70 : 58 + Math.min(6, Math.max(0, this.player.speed - 32) * 0.3);
     this.camera.fov += (targetFov - this.camera.fov) * Math.min(1, dt * 6);
     this.camera.updateProjectionMatrix();
   }
@@ -1181,6 +1255,7 @@ export class GameEngine {
       rightClingers,
       hoodClingers,
       fps: this.fps,
+      introRatio: this.state === 'PLAYING' ? this.introTimer / INTRO_DURATION : 0,
     });
   }
 
@@ -1189,6 +1264,14 @@ export class GameEngine {
     const rawDt = Math.min(0.05, Math.max(0.001, (now - this.lastFrameTime) / 1000));
     this.lastFrameTime = now;
     this.time += rawDt;
+
+    if (!this.bootReady) {
+      this.bootFrames++;
+      if (this.bootFrames >= 20 && performance.now() - this.bootStartMs >= 1100) {
+        this.bootReady = true;
+        this.onBootReadyCb?.();
+      }
+    }
 
     this.fpsFrames++;
     this.fpsAccum += rawDt;

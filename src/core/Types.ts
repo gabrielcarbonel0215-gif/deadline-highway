@@ -141,6 +141,17 @@ export interface ObstacleData {
   scrapedIds: Set<number>;
   nearMissed: boolean;
   hit: boolean;
+  // Physical knock-away / tumbling state after collision
+  knocked?: boolean;
+  y?: number;
+  vx?: number;
+  vy?: number;
+  vz?: number;
+  rotX?: number;
+  rotY?: number;
+  rotZ?: number;
+  spinVel?: number;
+  tumbleVel?: number;
 }
 
 export interface ZombieData {

@@ -684,8 +684,41 @@ export class ObstacleManager {
         continue;
       }
 
-      entry.data.z += speed * dt;
-      entry.mesh.position.z = entry.data.z;
+      const d = entry.data;
+      if (d.knocked) {
+        const vx = d.vx ?? 0;
+        let vy = (d.vy ?? 0) - 19 * dt;
+        const vz = d.vz ?? 0;
+        d.x += vx * dt;
+        d.y = (d.y ?? 0) + vy * dt;
+        d.z += (speed + vz) * dt;
+        if (d.y <= 0) {
+          d.y = 0;
+          if (Math.abs(vy) > 1.2) {
+            vy = -vy * 0.34;
+          } else {
+            vy = 0;
+          }
+          d.vx = vx * 0.96;
+          d.spinVel = (d.spinVel ?? 0) * 0.95;
+          d.tumbleVel = (d.tumbleVel ?? 0) * 0.85;
+        }
+        d.vy = vy;
+        d.rotY = (d.rotY ?? 0) + (d.spinVel ?? 0) * dt;
+        d.rotX = (d.rotX ?? 0) + (d.tumbleVel ?? 0) * dt;
+        entry.mesh.position.set(d.x, d.y, d.z);
+        entry.mesh.rotation.set(d.rotX, d.rotY, d.rotZ ?? 0);
+        if (emitFireSmoke && Math.random() < dt * 10 && d.z > -95 && d.z < 18) {
+          emitFireSmoke(d.x, d.y + 0.75, d.z);
+        }
+        if (Math.abs(d.x) > 22 || d.z > DESPAWN_Z) {
+          this.removeEntry(i);
+        }
+        continue;
+      }
+
+      d.z += speed * dt;
+      entry.mesh.position.z = d.z;
 
       if (entry.data.type === 'supply' && entry.beaconBulb) {
         const pulse = Math.sin(time * 5) > 0.35;

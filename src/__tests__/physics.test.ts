@@ -425,4 +425,64 @@ describe('PhysicsSystem', () => {
     expect(pCrash.suspY).toBeLessThan(-0.02);
     expect(pCrash.pitch).toBeLessThan(-0.04);
   });
+
+  it('physically separates player from heavy bus (no ghosting even while invulnerable)', () => {
+    const player = makePlayer();
+    player.x = 0.9;
+    player.invulnTimer = 0.5;
+    const bus: ObstacleData = {
+      id: 101,
+      type: 'bus',
+      x: 1.5,
+      z: 0,
+      width: 2.55,
+      length: 9.8,
+      height: 2.95,
+      destructible: false,
+      explosive: false,
+      scrapable: true,
+      isSupply: false,
+      color: '#555',
+      active: true,
+      scrapedIds: new Set(),
+      nearMissed: false,
+      hit: true,
+    };
+
+    const res = evaluateObstacleCollisions(player, stats, [bus], []);
+    // Player must be pushed cleanly out to the left of the bus and emit side grind sparks
+    expect(player.x).toBeLessThan(0.9);
+    expect(res.sideGrinds.length).toBeGreaterThan(0);
+    expect(res.crashes.length).toBe(0);
+  });
+
+  it('knocks and spins abandoned sedans out of path on direct slam', () => {
+    const player = makePlayer();
+    player.x = 0.1;
+    const sedan: ObstacleData = {
+      id: 102,
+      type: 'sedan',
+      x: 0.45,
+      z: 0,
+      width: 2.1,
+      length: 4.5,
+      height: 1.45,
+      destructible: false,
+      explosive: false,
+      scrapable: true,
+      isSupply: false,
+      color: '#444',
+      active: true,
+      scrapedIds: new Set(),
+      nearMissed: false,
+      hit: false,
+    };
+
+    const res = evaluateObstacleCollisions(player, stats, [sedan], []);
+    expect(res.crashes.length).toBe(1);
+    expect(sedan.knocked).toBe(true);
+    expect(Math.abs(sedan.vx ?? 0)).toBeGreaterThan(4);
+    expect(sedan.vy ?? 0).toBeGreaterThan(2);
+    expect(Math.abs(sedan.spinVel ?? 0)).toBeGreaterThan(1);
+  });
 });

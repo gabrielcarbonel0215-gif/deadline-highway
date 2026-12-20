@@ -49,6 +49,9 @@ export class UIManager {
     fxOverlay: HTMLElement;
     touchWrap: HTMLElement;
     tiltHint: HTMLElement;
+    barTop: HTMLElement;
+    barBottom: HTMLElement;
+    launchBanner: HTMLElement;
   }> = {};
 
   constructor(private engine: GameEngine, container: HTMLElement) {
@@ -646,6 +649,9 @@ export class UIManager {
     this.root.innerHTML = `
       <div class="hud-layer">
         <div class="hud-fx-overlay" id="hud-fx-overlay"></div>
+        <div class="cinematic-bar top" id="cin-bar-top"></div>
+        <div class="cinematic-bar bottom" id="cin-bar-bottom"></div>
+        <div class="launch-banner" id="hud-launch-banner">${t.launchWarmup}</div>
         <div class="hud-top">
           <div class="hud-cluster">
             <div class="hud-metric">
@@ -752,6 +758,9 @@ export class UIManager {
       toast: this.root.querySelector<HTMLElement>('#hud-toast')!,
       fxOverlay: this.root.querySelector<HTMLElement>('#hud-fx-overlay')!,
       touchWrap: this.root.querySelector<HTMLElement>('#touch-wrap')!,
+      barTop: this.root.querySelector<HTMLElement>('#cin-bar-top')!,
+      barBottom: this.root.querySelector<HTMLElement>('#cin-bar-bottom')!,
+      launchBanner: this.root.querySelector<HTMLElement>('#hud-launch-banner')!,
     };
 
     this.root.querySelector('#btn-repair')?.addEventListener('click', () => {
@@ -902,6 +911,16 @@ export class UIManager {
     this.hudEls.warnR!.classList.toggle('on', snap.rightClingers > 0);
     this.hudEls.warnF!.textContent = snap.hoodClingers > 0 ? `▲ ${snap.hoodClingers}` : '';
     this.hudEls.warnF!.classList.toggle('on', snap.hoodClingers > 0);
+
+    const inIntro = snap.introRatio > 0;
+    this.hudEls.barTop?.classList.toggle('active', inIntro && snap.introRatio > 0.12);
+    this.hudEls.barBottom?.classList.toggle('active', inIntro && snap.introRatio > 0.12);
+    if (this.hudEls.launchBanner) {
+      this.hudEls.launchBanner.classList.toggle('show', inIntro);
+      this.hudEls.launchBanner.textContent =
+        snap.introRatio > 0.3 ? t.launchWarmup : t.launchReady;
+    }
+    this.hudEls.touchWrap?.classList.toggle('intro-dim', inIntro && snap.introRatio > 0.2);
   }
 
   private renderPause(): void {

@@ -71,6 +71,8 @@ export interface Translations {
   tiltBadge: string;
   mechanicHarpoon: string;
   mechanicKill: string;
+  launchWarmup: string;
+  launchReady: string;
 }
 
 const ES: Translations = {
@@ -144,6 +146,8 @@ const ES: Translations = {
   tiltBadge: 'INCLINA PARA GIRAR',
   mechanicHarpoon: 'MECÁNICO · ARPÓN!',
   mechanicKill: 'MECÁNICO · BAJA!',
+  launchWarmup: 'ARRANQUE V8',
+  launchReady: '¡V8 EN MARCHA!',
 };
 
 const EN: Translations = {
@@ -217,6 +221,8 @@ const EN: Translations = {
   tiltBadge: 'TILT TO STEER',
   mechanicHarpoon: 'MECHANIC · HARPOON!',
   mechanicKill: 'MECHANIC · KILL!',
+  launchWarmup: 'V8 LAUNCH',
+  launchReady: 'V8 ENGAGED!',
 };
 
 export function getTranslations(lang: Language): Translations {
