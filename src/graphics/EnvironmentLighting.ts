@@ -35,11 +35,11 @@ const SKY_FRAG = /* glsl */ `
   }
   float fbm(vec2 p) {
     float v = 0.0;
-    float a = 0.5;
-    for (int i = 0; i < 3; i++) {
+    float a = 0.55;
+    for (int i = 0; i < 2; i++) {
       v += a * noise(p);
       p = p * 2.04 + vec2(3.1, 1.7);
-      a *= 0.5;
+      a *= 0.45;
     }
     return v;
   }

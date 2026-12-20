@@ -172,9 +172,12 @@ export class GameEngine {
   constructor(private container: HTMLElement) {
     const settings = this.progression.getSettings();
 
-    // Auto-detect sensible quality preset on mobile devices first launch
+    const isMobile =
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(pointer: coarse)').matches;
     this.renderer = new THREE.WebGLRenderer({
-      antialias: true,
+      antialias: !isMobile,
       powerPreference: 'high-performance',
       stencil: false,
     });
@@ -182,7 +185,7 @@ export class GameEngine {
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.08;
     this.renderer.shadowMap.enabled = settings.quality !== 'PERFORMANCE';
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = isMobile ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.container.appendChild(this.renderer.domElement);
 
@@ -1283,7 +1286,11 @@ export class GameEngine {
         this.lowFpsWindows++;
         if (this.lowFpsWindows >= 2) {
           this.lowFpsWindows = 0;
-          this.postFX.stepDownResolution(this.fps < 28);
+          const stepped = this.postFX.stepDownResolution(this.fps < 28);
+          if (!stepped && this.renderer.shadowMap.enabled && this.fps < 30) {
+            this.renderer.shadowMap.enabled = false;
+            this.env.sunLight.castShadow = false;
+          }
         }
       } else {
         this.lowFpsWindows = 0;
