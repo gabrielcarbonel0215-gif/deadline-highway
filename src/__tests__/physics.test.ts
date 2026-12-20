@@ -23,6 +23,9 @@ function makePlayer(): PlayerState {
     roll: 0,
     rollVel: 0,
     pitch: 0,
+    pitchVel: 0,
+    heading: 0,
+    rearSlip: 0,
     yaw: 0,
     yawVel: 0,
     driftAngle: 0,
@@ -274,5 +277,106 @@ describe('PhysicsSystem', () => {
     expect(maxYaw).toBeGreaterThan(0.05);
     expect(maxDrift).toBeGreaterThan(0.3);
     expect(maxSuspDelta).toBeGreaterThan(0.002);
+  });
+
+  it('pivots front heading before lateral velocity catches up (rear follow inertia)', () => {
+    const player = makePlayer();
+    for (let i = 0; i < 4; i++) {
+      stepPlayerPhysics(
+        player,
+        [],
+        { steer: 1, nitro: false, brake: false, biomeSpeedMult: 1, stats },
+        1 / 60
+      );
+    }
+    const travelAngle = -Math.atan2(player.vx, Math.max(18, player.speed));
+    // Steering right => heading negative, leading ahead of travelAngle
+    expect(player.heading).toBeLessThan(-0.08);
+    expect(Math.abs(player.heading)).toBeGreaterThan(Math.abs(travelAngle) + 0.02);
+    expect(Math.abs(player.rearSlip)).toBeGreaterThan(0.02);
+  });
+
+  it('exhibits underdamped body roll overshoot after releasing steering', () => {
+    const player = makePlayer();
+    for (let i = 0; i < 18; i++) {
+      stepPlayerPhysics(
+        player,
+        [],
+        { steer: 1, nitro: false, brake: false, biomeSpeedMult: 1, stats },
+        1 / 60
+      );
+    }
+    const peakSign = Math.sign(player.roll);
+    expect(Math.abs(player.roll)).toBeGreaterThan(0.08);
+
+    let crossedOpposite = false;
+    for (let i = 0; i < 60; i++) {
+      stepPlayerPhysics(
+        player,
+        [],
+        { steer: 0, nitro: false, brake: false, biomeSpeedMult: 1, stats },
+        1 / 60
+      );
+      if (Math.sign(player.roll) === -peakSign && Math.abs(player.roll) > 0.015) {
+        crossedOpposite = true;
+      }
+    }
+    expect(crossedOpposite).toBe(true);
+  });
+
+  it('squats rear on Nitro (+pitch) and dives nose on braking/crash (-pitch & -suspY)', () => {
+    const pNitro = makePlayer();
+    for (let i = 0; i < 20; i++) {
+      stepPlayerPhysics(
+        pNitro,
+        [],
+        { steer: 0, nitro: true, brake: false, biomeSpeedMult: 1, stats },
+        1 / 60
+      );
+    }
+    expect(pNitro.pitch).toBeGreaterThan(0.04);
+
+    const pBrake = makePlayer();
+    for (let i = 0; i < 20; i++) {
+      stepPlayerPhysics(
+        pBrake,
+        [],
+        { steer: 0, nitro: false, brake: true, biomeSpeedMult: 1, stats },
+        1 / 60
+      );
+    }
+    expect(pBrake.pitch).toBeLessThan(-0.04);
+
+    // Direct crash injects strong downward suspension compression & nose dive
+    const pCrash = makePlayer();
+    const sedan: ObstacleData = {
+      id: 99,
+      type: 'sedan',
+      x: 0.1,
+      z: 0,
+      width: 2.1,
+      length: 4.5,
+      height: 1.45,
+      destructible: false,
+      explosive: false,
+      scrapable: true,
+      isSupply: false,
+      color: '#444',
+      active: true,
+      scrapedIds: new Set(),
+      nearMissed: false,
+      hit: false,
+    };
+    evaluateObstacleCollisions(pCrash, stats, [sedan], []);
+    for (let i = 0; i < 6; i++) {
+      stepPlayerPhysics(
+        pCrash,
+        [],
+        { steer: 0, nitro: false, brake: false, biomeSpeedMult: 1, stats },
+        1 / 60
+      );
+    }
+    expect(pCrash.suspY).toBeLessThan(-0.02);
+    expect(pCrash.pitch).toBeLessThan(-0.04);
   });
 });

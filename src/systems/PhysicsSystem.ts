@@ -31,6 +31,7 @@ export interface PhysicsStepInput {
   nitro: boolean;
   brake: boolean;
   biomeSpeedMult: number;
+  roadWetness?: number;
   stats: DerivedVehicleStats;
 }
 
@@ -99,6 +100,10 @@ export function stepPlayerPhysics(
   player.hoodWeight = weights.hoodWeight;
   player.clingingCount = weights.clingingCount;
 
+  const prevVx = player.vx;
+  const prevSpeed = player.speed;
+  const wasNitro = player.nitroActive;
+
   // Nitro activation & drain
   const wantsNitro = input.nitro && player.nitro > (player.nitroActive ? 0.05 : 0.35);
   player.nitroActive = wantsNitro;
@@ -107,6 +112,12 @@ export function stepPlayerPhysics(
   } else {
     // Slow passive recharge so player always has tactical agency
     player.nitro = Math.min(stats.nitroCap, player.nitro + dt * 0.16);
+  }
+
+  // Unmistakable V8 launch squat kick when engaging Nitro
+  if (!wasNitro && player.nitroActive) {
+    player.pitchVel += 2.6;
+    player.suspVel -= 1.35;
   }
 
   // Speed calculation (base * biome, slowed slightly by heavy zombie load & hood drag)
@@ -123,34 +134,52 @@ export function stepPlayerPhysics(
   const accelRate = player.nitroActive ? 22 : input.brake ? 20 : 10;
   player.speed += (targetSpeed - player.speed) * clamp(accelRate * dt, 0, 1);
 
-  // Lateral steering + clinging zombie drag force
-  const maxLateralSpeed = 12.2 * stats.handling;
+  // Bicycle-model steering: front heading pivots FIRST, rear & lateral velocity follow with grip inertia
+  const wetness = input.roadWetness ?? 0;
   const zombieNetPull = (weights.rightWeight - weights.leftWeight) * (1.28 / stats.stability);
-  const steerForce = input.steer * maxLateralSpeed;
-  const targetVx = steerForce + zombieNetPull * 0.65;
-  const grip = (player.nitroActive ? 9.5 : 11.2) * (0.7 + 0.3 * stats.handling);
+  const maxHeading = 0.27 * clamp(stats.handling, 0.85, 1.35);
+  // Right-hand rule (+Y up): steering RIGHT (steer > 0) turns -Z nose RIGHT -> heading < 0
+  const targetHeading = -input.steer * maxHeading;
+  const headingRate = Math.abs(input.steer) > 0.05 ? 11.5 : 8.2;
+  player.heading += (targetHeading - player.heading) * clamp(headingRate * dt, 0, 1);
+
+  const headingLatSpeed =
+    -Math.sin(player.heading) *
+    Math.max(38, player.speed * 1.18) *
+    (0.86 + 0.14 * stats.handling);
+  const targetVx = headingLatSpeed + zombieNetPull * 0.65;
+  const grip = (player.nitroActive ? 6.6 : 7.6) * (1 - wetness * 0.24) * (0.72 + 0.28 * stats.handling);
   player.vx += (targetVx - player.vx) * clamp(grip * dt, 0, 1);
 
   player.x += player.vx * dt;
 
-  // Guardrail bounce bounds
+  // Guardrail bounce bounds (straightens heading & kicks suspension/roll)
   const limitX = ROAD_HALF_WIDTH - stats.width * 0.5 - 0.15;
   if (player.x < -limitX) {
     player.x = -limitX;
-    if (player.vx < -1.5) player.vx = -player.vx * 0.35;
-    else player.vx = 0;
+    player.heading *= 0.25;
+    if (player.vx < -1.5) {
+      player.vx = -player.vx * 0.35;
+      player.suspVel -= 1.1;
+      player.rollVel -= 2.2;
+    } else {
+      player.vx = 0;
+    }
   } else if (player.x > limitX) {
     player.x = limitX;
-    if (player.vx > 1.5) player.vx = -player.vx * 0.35;
-    else player.vx = 0;
+    player.heading *= 0.25;
+    if (player.vx > 1.5) {
+      player.vx = -player.vx * 0.35;
+      player.suspVel -= 1.1;
+      player.rollVel += 2.2;
+    } else {
+      player.vx = 0;
+    }
   }
 
   // Stability & rollover torque (signature Zombie Highway mechanic)
-  // Net torque: positive leans RIGHT (+Z roll inverted visually), negative leans LEFT.
   const rawZombieTorque = (weights.rightWeight - weights.leftWeight) / (3.35 * stats.stability);
-  // Counter-steering gently stabilizes the vehicle
   const counterSteer = input.steer * 0.24 * stats.handling;
-  // Nitro stabilizes slight lean and helps resist rollover
   const nitroStabilize = player.nitroActive ? 0.58 : 1.0;
   const targetStability = clamp((rawZombieTorque + counterSteer * 0.5) * nitroStabilize, -1.25, 1.25);
 
@@ -165,34 +194,41 @@ export function stepPlayerPhysics(
     player.rolloverTimer = Math.max(0, player.rolloverTimer - dt * 1.8);
   }
 
-  // Visual suspension roll, yaw (steering + oversteer drift), pitch & road-bump heave
-  const targetRoll = -player.stability * 0.42 + input.steer * 0.11 + (player.vx / 13) * 0.08;
-  const springK = 34;
-  const damping = 6.8;
-  const rollAccel = (targetRoll - player.roll) * springK - player.rollVel * damping;
+  // Rear-end slip & oversteer drift yaw (underdamped spring k=54, c=6.2 -> zeta ~ 0.42)
+  const travelAngle = -Math.atan2(player.vx, Math.max(18, player.speed));
+  player.rearSlip = clamp(player.heading - travelAngle, -0.32, 0.32);
+  const targetYaw = clamp(player.heading + player.rearSlip * 1.35, -0.36, 0.36);
+  const yawAccel = (targetYaw - player.yaw) * 54 - player.yawVel * 6.2;
+  player.yawVel += yawAccel * dt;
+  player.yaw = clamp(player.yaw + player.yawVel * dt, -0.4, 0.4);
+  player.driftAngle = clamp(Math.abs(player.rearSlip) * 3.4 + Math.abs(player.vx) / 14, 0, 1);
+
+  // Underdamped Body Roll with real shock-absorber overshoot (k=52, c=5.4 -> zeta ~ 0.37)
+  const latAccel = clamp((player.vx - prevVx) / Math.max(0.001, dt), -36, 36);
+  const targetRoll =
+    -player.stability * 0.44 + input.steer * 0.14 + clamp(latAccel * 0.0065, -0.14, 0.14);
+  const rollAccel = (targetRoll - player.roll) * 52 - player.rollVel * 5.4;
   player.rollVel += rollAccel * dt;
   player.roll = clamp(player.roll + player.rollVel * dt, -0.78, 0.78);
 
-  const targetYaw = clamp(
-    -input.steer * 0.14 - (player.vx / Math.max(18, player.speed)) * 0.62,
-    -0.28,
-    0.28
-  );
-  const yawAccel = (targetYaw - player.yaw) * 44 - player.yawVel * 8.2;
-  player.yawVel += yawAccel * dt;
-  player.yaw = clamp(player.yaw + player.yawVel * dt, -0.34, 0.34);
-  player.driftAngle = clamp(Math.abs(player.vx) / 10.5, 0, 1);
+  // Underdamped Pitch (+X = nose UP / rear squat on Nitro, -X = nose dive on brake/crash)
+  const longAccel = clamp((player.speed - prevSpeed) / Math.max(0.001, dt), -30, 35);
+  const targetPitch =
+    (player.nitroActive ? 0.095 : input.brake ? -0.088 : 0) +
+    clamp(longAccel * 0.0032, -0.055, 0.065) -
+    weights.hoodWeight * 0.032;
+  const pitchAccel = (targetPitch - player.pitch) * 58 - player.pitchVel * 5.6;
+  player.pitchVel += pitchAccel * dt;
+  player.pitch = clamp(player.pitch + player.pitchVel * dt, -0.22, 0.22);
 
+  // Underdamped vertical suspension heave (k=88, c=6.2 -> zeta ~ 0.33)
   const speedScale = clamp(player.speed / 35, 0.2, 1.3);
   const roadBump =
-    (Math.sin(player.distance * 0.42) * 0.014 + Math.sin(player.distance * 1.15) * 0.008) *
+    (Math.sin(player.distance * 0.42) * 0.02 + Math.sin(player.distance * 1.15) * 0.011) *
     speedScale;
-  const suspAccel = (roadBump - player.suspY) * 72 - player.suspVel * 10.5;
+  const suspAccel = (roadBump - player.suspY) * 88 - player.suspVel * 6.2;
   player.suspVel += suspAccel * dt;
-  player.suspY = clamp(player.suspY + player.suspVel * dt, -0.12, 0.14);
-
-  const targetPitch = player.nitroActive ? -0.055 : input.brake ? 0.05 : -weights.hoodWeight * 0.02;
-  player.pitch += (targetPitch - player.pitch) * clamp(7 * dt, 0, 1);
+  player.suspY = clamp(player.suspY + player.suspVel * dt, -0.22, 0.2);
 
   player.steerAngle += (input.steer * 0.42 - player.steerAngle) * clamp(14 * dt, 0, 1);
 
@@ -280,6 +316,8 @@ export function evaluateObstacleCollisions(
       // Explosive barrel explodes on impact
       if (obs.explosive) {
         obs.active = false;
+        player.suspVel -= 1.8;
+        player.pitchVel -= 1.2;
         const damage = player.invulnTimer > 0 ? 0 : Math.round(22 / Math.max(0.7, stats.ramPower * 0.6 + 0.6));
         result.crashes.push({ obstacle: obs, damage, fatal: false, smashed: true });
         continue;
@@ -289,6 +327,8 @@ export function evaluateObstacleCollisions(
       const canSmash = obs.destructible && (player.nitroActive || stats.ramPower >= 1.15);
       if (canSmash) {
         obs.active = false;
+        player.suspVel -= 1.8;
+        player.pitchVel -= 1.2;
         const damage = Math.round(player.nitroActive ? 6 : 10);
         result.crashes.push({ obstacle: obs, damage, fatal: false, smashed: true });
         continue;
@@ -305,11 +345,19 @@ export function evaluateObstacleCollisions(
         ? (obs.type === 'bus' ? 16 : 12)
         : (obs.type === 'bus' ? 44 : obs.type === 'barricade' ? 24 : 32);
       const damage = Math.round(baseDmg * speedFactor / (0.88 + stats.ramPower * 0.28));
-      player.suspVel -= 1.4;
-      player.yawVel += (dx > 0 ? 1 : -1) * 1.8;
+      const sideSign = dx > 0 ? 1 : -1;
       if (isGlancing) {
+        player.suspVel -= 2.1;
+        player.pitchVel -= 1.4;
+        player.rollVel += sideSign * 2.8;
+        player.yawVel += sideSign * 1.9;
         // Gentle deflection nudge away from the clipped edge
-        player.vx += (dx > 0 ? -1 : 1) * 4.2;
+        player.vx += -sideSign * 4.2;
+      } else {
+        player.suspVel -= 3.2;
+        player.pitchVel -= 2.6;
+        player.rollVel += sideSign * 3.8;
+        player.yawVel += sideSign * 2.4;
       }
       const fatal = player.armor - damage <= 0;
       result.crashes.push({ obstacle: obs, damage, fatal, smashed: false });

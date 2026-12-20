@@ -138,6 +138,11 @@ export class GameEngine {
   private lastBrake = false;
   private camPosTarget = new THREE.Vector3();
   private camLookTarget = new THREE.Vector3();
+  private camX = 0;
+  private camVx = 0;
+  private camLookX = 0;
+  private camY = 3.55;
+  private camZ = 8.4;
   private onHudUpdate?: (snap: HudSnapshot) => void;
   private onStateChange?: (state: GameState) => void;
   private hudEmitAccum = 0;
@@ -295,6 +300,9 @@ export class GameEngine {
       roll: 0,
       rollVel: 0,
       pitch: 0,
+      pitchVel: 0,
+      heading: 0,
+      rearSlip: 0,
       yaw: 0,
       yawVel: 0,
       driftAngle: 0,
@@ -407,6 +415,7 @@ export class GameEngine {
     this.activeWeaponId = this.progression.getData().selectedWeapon;
     this.clearZombies();
     this.obstacles.clear();
+    this.particles.clearTracks();
     this.director.reset();
 
     this.player = this.createFreshPlayerState();
@@ -420,6 +429,11 @@ export class GameEngine {
     this.runStartTime = this.time;
     this.wasNitroActive = false;
     this.lastBrake = false;
+    this.camX = 0;
+    this.camVx = 0;
+    this.camLookX = 0;
+    this.camY = 3.55;
+    this.camZ = 8.4;
 
     this.vehicleRig.root.position.set(0, 0, 0);
     this.vehicleRig.root.rotation.set(0, 0, 0);
@@ -427,6 +441,7 @@ export class GameEngine {
     this.vehicleRig.bodyGroup.rotation.set(0, 0, 0);
     this.vehicleRig.setHeadlightsEnabled(startIdx >= 1, startIdx === 2 ? 1.2 : 0.95);
     this.vehicleRig.setArmorVisual(1, false);
+    this.vehicleRig.setSuspensionVisual(0);
 
     // Spawn an opening row far ahead so the highway immediately looks alive
     const row = this.director.generateObstacleRow(100, 'BUILDUP', 1.0);
@@ -450,16 +465,23 @@ export class GameEngine {
   returnToMenu(): void {
     this.clearZombies();
     this.obstacles.clear();
+    this.particles.clearTracks();
     const startIdx = this.debugBiomeOverride ?? 0;
     this.currentBiomeIdx = startIdx;
     this.currentBiome = BIOMES[startIdx];
     this.player = this.createFreshPlayerState();
+    this.camX = 0;
+    this.camVx = 0;
+    this.camLookX = 0;
+    this.camY = 3.55;
+    this.camZ = 8.4;
     this.vehicleRig.root.position.set(0, 0, 0);
     this.vehicleRig.root.rotation.set(0, 0, 0);
     this.vehicleRig.bodyGroup.position.y = 0;
     this.vehicleRig.bodyGroup.rotation.set(0, 0, 0);
     this.vehicleRig.setHeadlightsEnabled(startIdx >= 1, startIdx === 2 ? 1.2 : 0.95);
     this.vehicleRig.setArmorVisual(1, false);
+    this.vehicleRig.setSuspensionVisual(0);
     this.setState('MENU');
   }
 
@@ -637,6 +659,7 @@ export class GameEngine {
         nitro: input.nitro,
         brake: input.brake,
         biomeSpeedMult: effectiveBiome.speedMultiplier,
+        roadWetness: effectiveBiome.roadWetness,
         stats: this.derivedStats,
       },
       dt
@@ -777,7 +800,9 @@ export class GameEngine {
           this.vehicleRig.bodyGroup.add(entry.rig.root);
           const local = getLocalClingAnchor(z.side, z.slot, this.derivedStats.width, this.derivedStats.length);
           entry.rig.root.position.set(local.x, local.y, local.z);
-          this.player.rollVel += (z.side === 'left' ? 1 : z.side === 'right' ? -1 : 0) * 1.45;
+          this.player.suspVel -= 1.45;
+          this.player.rollVel += (z.side === 'left' ? 1 : z.side === 'right' ? -1 : 0) * 2.6;
+          this.player.pitchVel += z.side === 'hood' ? -1.6 : -0.4;
           this.bus.emit('ZOMBIE_CLING', { archetype: z.archetype, side: z.side, slot: z.slot });
           animateZombieRig(entry.rig, z, this.time, true);
           continue;
@@ -792,6 +817,8 @@ export class GameEngine {
           this.player.combo += 1;
           this.player.comboTimer = COMBO_DURATION;
           if (this.player.combo > this.player.maxCombo) this.player.maxCombo = this.player.combo;
+          this.player.suspVel += 1.5;
+          this.player.pitchVel += 1.0;
           this.shakeIntensity = Math.max(this.shakeIntensity, 0.24);
           this.audio.playCrash();
           void this.native.haptic('medium');
@@ -819,6 +846,9 @@ export class GameEngine {
         this.awardKill(z, 'scrape');
         totalScrap += ZOMBIES[z.archetype].scrapReward * 2;
       }
+      this.player.suspVel -= 1.6;
+      this.player.rollVel += (s.side === 'left' ? -1 : 1) * 2.4;
+      this.player.pitchVel -= 0.7;
       this.player.hitstopTimer = 0.045;
       this.bus.emit('SCRAPE_KILL', {
         count: s.zombiesScraped.length,
@@ -935,7 +965,7 @@ export class GameEngine {
       wh.rotation.x -= wheelSpin;
     }
     for (const fw of this.vehicleRig.frontWheels) {
-      fw.rotation.y = -this.player.steerAngle * 0.85 - this.player.yaw * 0.55;
+      fw.rotation.y = -this.player.steerAngle * 0.95 - this.player.rearSlip * 0.75;
     }
 
     // Subtle Mad Max V8 supercharger engine rev vibration & nitro throttle kick
@@ -963,11 +993,12 @@ export class GameEngine {
     this.vehicleRig.muzzleMeshRight.visible = this.muzzleTimerRight > 0;
     this.vehicleRig.muzzleMeshTop.visible = this.muzzleTimerTop > 0;
 
-    // Dead Space-style diegetic rear armor bar & brake lights
+    // Dead Space-style diegetic rear armor bar & brake lights + suspension contact shadow
     this.vehicleRig.setArmorVisual(
       this.player.armor / Math.max(1, this.player.maxArmor),
       this.lastBrake && this.state === 'PLAYING'
     );
+    this.vehicleRig.setSuspensionVisual(this.player.suspY);
   }
 
   private updateCamera(dt: number): void {
@@ -992,16 +1023,25 @@ export class GameEngine {
       return;
     }
 
-    // Dynamic chase camera with lateral drift swing, look-ahead & subtle banking
-    const camX = this.player.x * 0.72 - this.player.yaw * 3.6 + sx;
-    const camY = 3.55 + (this.player.nitroActive ? -0.25 : 0) + this.player.suspY * 0.5 + sy;
-    const camZ = 8.4 + (this.player.nitroActive ? 1.1 : 0);
+    // Independent spring-damped chase camera with trailing lateral lag & level horizon
+    // FIXED sign: positive yaw shifts target camera slightly left/right to expose the car's side slip
+    const targetCamX = this.player.x * 0.74 + this.player.yaw * 1.65;
+    const camAx = (targetCamX - this.camX) * 14.0 - this.camVx * 6.2;
+    this.camVx += camAx * dt;
+    this.camX += this.camVx * dt;
 
-    this.camPosTarget.set(camX, camY, camZ);
-    this.camera.position.lerp(this.camPosTarget, Math.min(1, dt * 10));
-    this.camLookTarget.set(this.player.x * 0.9 + this.player.vx * 0.11, 1.25, -14);
+    this.camLookX += (this.player.x * 0.56 - this.camLookX) * Math.min(1, dt * 4.2);
+
+    const targetCamY = 3.55 + (this.player.nitroActive ? -0.24 : 0) + this.player.suspY * 0.25;
+    const targetCamZ = 8.4 + (this.player.nitroActive ? 1.25 : 0);
+    this.camY += (targetCamY - this.camY) * Math.min(1, dt * 5.0);
+    this.camZ += (targetCamZ - this.camZ) * Math.min(1, dt * 5.0);
+
+    this.camera.position.set(this.camX + sx, this.camY + sy, this.camZ);
+    this.camLookTarget.set(this.camLookX, 1.25, -14);
     this.camera.lookAt(this.camLookTarget);
-    this.camera.rotation.z = this.player.roll * 0.18 - this.player.yaw * 0.22;
+    // Nearly level horizon so the car's own suspension roll reads crisply against the asphalt!
+    this.camera.rotation.z = -this.camVx * 0.0038 - this.player.stability * 0.045;
 
     const targetFov = this.player.nitroActive ? 74 : 60 + Math.min(8, (this.player.speed - 32) * 0.35);
     this.camera.fov += (targetFov - this.camera.fov) * Math.min(1, dt * 6);
@@ -1084,18 +1124,36 @@ export class GameEngine {
         if (this.state !== 'PLAYING') break;
       }
       this.updateVehicleVisuals(rawDt);
+      const wheelHalfSpread = this.derivedStats.width * 0.49;
+      const rearZ = this.derivedStats.length * 0.31;
+      this.particles.emitTireTracks(
+        this.player.x,
+        this.player.yaw,
+        wheelHalfSpread,
+        rearZ,
+        this.player.driftAngle,
+        this.currentBiome.roadWetness,
+        this.lastBrake,
+        this.player.nitroActive,
+        this.player.speed,
+        rawDt
+      );
       this.particles.emitWheelSpray(
         this.player.x,
-        this.derivedStats.width * 0.48,
-        this.derivedStats.length * 0.36,
-        this.currentBiome.roadWetness
+        wheelHalfSpread,
+        rearZ,
+        this.currentBiome.roadWetness,
+        this.player.yaw,
+        this.player.steerAngle
       );
       this.particles.emitDriftDust(
         this.player.x,
-        this.derivedStats.width * 0.5,
-        this.derivedStats.length * 0.36,
+        wheelHalfSpread,
+        rearZ,
         this.player.driftAngle,
-        this.currentBiome.roadWetness
+        this.currentBiome.roadWetness,
+        this.player.yaw,
+        this.player.steerAngle
       );
       this.particles.update(
         rawDt,

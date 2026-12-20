@@ -22,6 +22,7 @@ export interface VehicleRig {
   bodyMaterial: THREE.MeshPhysicalMaterial;
   setHeadlightsEnabled(enabled: boolean, strength?: number): void;
   setArmorVisual(ratio: number, braking: boolean): void;
+  setSuspensionVisual(suspY: number): void;
   dispose(): void;
 }
 
@@ -657,6 +658,13 @@ export function buildVehicle(
     }
   };
 
+  const setSuspensionVisual = (suspY: number) => {
+    const sc = Math.max(0.84, Math.min(1.16, 1 + suspY * 0.45));
+    shadowPlane.scale.set(sc, sc, 1);
+    const mat = shadowPlane.material as THREE.MeshBasicMaterial;
+    mat.opacity = Math.max(0.55, Math.min(0.96, 0.85 - suspY * 0.9));
+  };
+
   return {
     root,
     bodyGroup,
@@ -675,6 +683,7 @@ export function buildVehicle(
     bodyMaterial,
     setHeadlightsEnabled,
     setArmorVisual,
+    setSuspensionVisual,
     dispose() {
       root.traverse((obj) => {
         if (obj instanceof THREE.Mesh) {

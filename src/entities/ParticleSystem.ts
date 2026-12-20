@@ -13,7 +13,7 @@ interface ParticleItem {
   vz: number;
   gravity: number;
   color: THREE.Color;
-  kind: 'spark' | 'smoke' | 'fire';
+  kind: 'spark' | 'smoke' | 'fire' | 'water';
 }
 
 interface TracerBeam {
@@ -35,6 +35,15 @@ interface SplashState {
   z: number;
   life: number;
   maxLife: number;
+}
+
+interface TrackMarkState {
+  x: number;
+  z: number;
+  yaw: number;
+  scaleX: number;
+  scaleZ: number;
+  active: boolean;
 }
 
 const RAIN_VERT = /* glsl */ `
@@ -76,6 +85,12 @@ export class ParticleSystem {
   private smokePos: Float32Array;
   private smokeCol: Float32Array;
 
+  private waterPoints: THREE.Points;
+  private waterGeo: THREE.BufferGeometry;
+  private waterPos: Float32Array;
+  private waterCol: Float32Array;
+  private prevWaterCount = 0;
+
   // AAA instanced translucent rain ribbons (single draw call)
   private rainMesh: THREE.InstancedMesh;
   private rainMat: THREE.ShaderMaterial;
@@ -86,6 +101,14 @@ export class ParticleSystem {
   private splashMesh: THREE.InstancedMesh;
   private splashStates: SplashState[] = [];
   private splashCount = 44;
+
+  // Persistent scrolling asphalt tire skid marks / wet rain wakes (single draw call)
+  private trackMesh: THREE.InstancedMesh;
+  private tracks: TrackMarkState[] = [];
+  private trackCount = 180;
+  private trackCursor = 0;
+  private trackTimer = 0;
+  private trackDirty = false;
 
   private dummy = new THREE.Object3D();
 
@@ -154,6 +177,24 @@ export class ParticleSystem {
     this.smokePoints.frustumCulled = false;
     this.scene.add(this.smokePoints);
 
+    // Cool translucent silver-white rain splash droplets (uses neutral smokePuff, never orange sparkStreak)
+    this.waterPos = new Float32Array(this.maxParticles * 3);
+    this.waterCol = new Float32Array(this.maxParticles * 3);
+    this.waterGeo = new THREE.BufferGeometry();
+    this.waterGeo.setAttribute('position', new THREE.BufferAttribute(this.waterPos, 3));
+    this.waterGeo.setAttribute('color', new THREE.BufferAttribute(this.waterCol, 3));
+    const waterMat = new THREE.PointsMaterial({
+      size: 0.34,
+      map: textures.smokePuff,
+      vertexColors: true,
+      transparent: true,
+      opacity: 0.62,
+      depthWrite: false,
+    });
+    this.waterPoints = new THREE.Points(this.waterGeo, waterMat);
+    this.waterPoints.frustumCulled = false;
+    this.scene.add(this.waterPoints);
+
     // Ultrafine translucent silver rain ribbons
     const rainGeo = new THREE.PlaneGeometry(0.019, 0.92);
     this.rainMat = new THREE.ShaderMaterial({
@@ -199,6 +240,27 @@ export class ParticleSystem {
       });
     }
     this.scene.add(this.splashMesh);
+
+    // Persistent scrolling asphalt tire skid marks / wet rain wakes
+    const trackGeo = new THREE.PlaneGeometry(0.36, 1.45);
+    trackGeo.rotateX(-Math.PI / 2);
+    const trackMat = new THREE.MeshBasicMaterial({
+      color: 0x07080a,
+      transparent: true,
+      opacity: 0.46,
+      depthWrite: false,
+    });
+    this.trackMesh = new THREE.InstancedMesh(trackGeo, trackMat, this.trackCount);
+    this.trackMesh.frustumCulled = false;
+    this.dummy.position.set(0, -100, 0);
+    this.dummy.scale.set(0.001, 0.001, 0.001);
+    this.dummy.updateMatrix();
+    for (let i = 0; i < this.trackCount; i++) {
+      this.tracks.push({ x: 0, z: 999, yaw: 0, scaleX: 1, scaleZ: 1, active: false });
+      this.trackMesh.setMatrixAt(i, this.dummy.matrix);
+    }
+    this.trackMesh.instanceMatrix.needsUpdate = true;
+    this.scene.add(this.trackMesh);
 
     // Subtle atmospheric dust/ash motes
     this.ashPositions = new Float32Array(this.ashCount * 3);
@@ -267,55 +329,166 @@ export class ParticleSystem {
     }
   }
 
-  /** Rear tire mist/dust spray reactive to rain wetness */
-  emitWheelSpray(playerX: number, wheelHalfSpread: number, rearZ: number, wetness: number): void {
-    if (Math.random() > (wetness > 0.35 ? 0.65 : 0.24)) return;
+  clearTracks(): void {
+    this.dummy.position.set(0, -100, 0);
+    this.dummy.scale.set(0.001, 0.001, 0.001);
+    this.dummy.updateMatrix();
+    for (let i = 0; i < this.trackCount; i++) {
+      this.tracks[i].active = false;
+      this.tracks[i].z = 999;
+      this.trackMesh.setMatrixAt(i, this.dummy.matrix);
+    }
+    this.trackMesh.instanceMatrix.needsUpdate = true;
+    this.trackCursor = 0;
+    this.trackTimer = 0;
+    this.trackDirty = false;
+  }
+
+  /**
+   * Emits persistent asphalt skid marks / wet rain wakes behind both yaw-rotated rear tires.
+   */
+  emitTireTracks(
+    playerX: number,
+    yaw: number,
+    wheelHalfSpread: number,
+    rearZ: number,
+    driftAngle: number,
+    wetness: number,
+    braking: boolean,
+    nitro: boolean,
+    speed: number,
+    dt: number
+  ): void {
     const isWet = wetness > 0.35;
+    if (!isWet && driftAngle <= 0.2 && !braking && !nitro) {
+      this.trackTimer = 0;
+      return;
+    }
+    this.trackTimer += dt;
+    const interval = 0.026;
+    if (this.trackTimer < interval) return;
+    this.trackTimer -= interval;
+
+    const cosY = Math.cos(yaw);
+    const sinY = Math.sin(yaw);
+    const scaleX = isWet ? 1.05 + driftAngle * 0.45 : 0.72 + driftAngle * 0.65;
+    const scaleZ = Math.max(0.85, speed * 0.042);
+
+    for (const sx of [-1, 1]) {
+      const lx = sx * wheelHalfSpread;
+      const wx = playerX + lx * cosY + rearZ * sinY;
+      const wz = rearZ * cosY - lx * sinY;
+      const t = this.tracks[this.trackCursor];
+      t.x = wx;
+      t.z = wz;
+      t.yaw = yaw;
+      t.scaleX = scaleX;
+      t.scaleZ = scaleZ;
+      t.active = true;
+      this.trackCursor = (this.trackCursor + 1) % this.trackCount;
+    }
+    this.trackDirty = true;
+  }
+
+  /** Rear tire mist/dust spray reactive to rain wetness, yaw & steering */
+  emitWheelSpray(
+    playerX: number,
+    wheelHalfSpread: number,
+    rearZ: number,
+    wetness: number,
+    yaw = 0,
+    steer = 0
+  ): void {
+    const isWet = wetness > 0.35;
+    const turnMag = Math.abs(steer);
+    const chance = isWet ? 0.76 + turnMag * 0.2 : 0.26 + turnMag * 0.25;
+    if (Math.random() > chance) return;
+    const cosY = Math.cos(yaw);
+    const sinY = Math.sin(yaw);
     for (const sx of [-1, 1]) {
       const p = this.alloc();
       if (!p) break;
+      const lx = sx * wheelHalfSpread;
+      const wx = playerX + lx * cosY + rearZ * sinY;
+      const wz = rearZ * cosY - lx * sinY;
       p.active = true;
       p.kind = 'smoke';
-      p.x = playerX + sx * wheelHalfSpread + (Math.random() - 0.5) * 0.15;
-      p.y = 0.18 + Math.random() * 0.16;
-      p.z = rearZ + 0.35;
-      p.vx = sx * (0.6 + Math.random() * 0.9);
-      p.vy = isWet ? 0.9 + Math.random() * 1.1 : 0.5 + Math.random() * 0.6;
-      p.vz = 8 + Math.random() * 5;
-      p.gravity = 0.6;
-      p.maxLife = isWet ? 0.38 : 0.3;
+      p.x = wx + (Math.random() - 0.5) * 0.16;
+      p.y = 0.16 + Math.random() * 0.18;
+      p.z = wz + 0.32;
+      p.vx = sx * (0.7 + Math.random() * 1.1) - steer * 1.4;
+      p.vy = isWet ? 1.15 + Math.random() * 1.35 : 0.5 + Math.random() * 0.65;
+      p.vz = 8.5 + Math.random() * 5.5;
+      p.gravity = isWet ? 1.2 : 0.55;
+      p.maxLife = isWet ? 0.44 : 0.32;
       p.life = p.maxLife;
-      if (isWet) p.color.setRGB(0.68, 0.72, 0.76);
-      else p.color.setRGB(0.68, 0.52, 0.36);
+      if (isWet) p.color.setRGB(0.76, 0.81, 0.86);
+      else p.color.setRGB(0.7, 0.53, 0.36);
     }
   }
 
-  /** Dramatic ochre desert tire dust / wet spray plumes when drifting hard */
+  /** Dramatic ochre desert tire dust & dynamic wet turning water splash curtains */
   emitDriftDust(
     playerX: number,
     wheelHalfSpread: number,
     rearZ: number,
     driftIntensity: number,
-    wetness: number
+    wetness: number,
+    yaw = 0,
+    steer = 0
   ): void {
-    if (driftIntensity < 0.25 || Math.random() > 0.78) return;
     const isWet = wetness > 0.35;
+    const cosY = Math.cos(yaw);
+    const sinY = Math.sin(yaw);
+
+    // Dynamic outward-arcing silver-white water splash curtain during wet turns!
+    if (isWet && (driftIntensity > 0.14 || Math.abs(steer) > 0.25)) {
+      const loadedSide = steer > 0.08 ? -1 : steer < -0.08 ? 1 : 0;
+      const splashSides = loadedSide !== 0 ? [loadedSide, -loadedSide] : [-1, 1];
+      for (const sx of splashSides) {
+        const count = sx === loadedSide ? 3 : 1;
+        const lx = sx * (wheelHalfSpread + 0.12);
+        const wx = playerX + lx * cosY + rearZ * sinY;
+        const wz = rearZ * cosY - lx * sinY;
+        for (let k = 0; k < count; k++) {
+          const p = this.alloc();
+          if (!p) break;
+          p.active = true;
+          p.kind = 'water';
+          p.x = wx + (Math.random() - 0.5) * 0.2;
+          p.y = 0.12 + Math.random() * 0.16;
+          p.z = wz + (Math.random() - 0.5) * 0.35;
+          p.vx = sx * (2.6 + Math.random() * 2.8) * (0.6 + driftIntensity);
+          p.vy = 2.0 + Math.random() * 2.4;
+          p.vz = 6.5 + Math.random() * 5.0;
+          p.gravity = 15.0;
+          p.maxLife = 0.28 + Math.random() * 0.2;
+          p.life = p.maxLife;
+          p.color.setHex(0xdbeafe);
+        }
+      }
+    }
+
+    if (driftIntensity < 0.2 || Math.random() > 0.82) return;
     for (const sx of [-1, 1]) {
       const p = this.alloc();
       if (!p) break;
+      const lx = sx * wheelHalfSpread;
+      const wx = playerX + lx * cosY + rearZ * sinY;
+      const wz = rearZ * cosY - lx * sinY;
       p.active = true;
       p.kind = 'smoke';
-      p.x = playerX + sx * wheelHalfSpread + (Math.random() - 0.5) * 0.25;
-      p.y = 0.16 + Math.random() * 0.2;
-      p.z = rearZ + 0.25;
-      p.vx = sx * (0.9 + Math.random() * 1.4) * driftIntensity;
-      p.vy = (isWet ? 1.1 : 0.85) + Math.random() * 1.1;
-      p.vz = 6 + Math.random() * 5;
-      p.gravity = 0.3;
-      p.maxLife = isWet ? 0.42 : 0.52;
+      p.x = wx + (Math.random() - 0.5) * 0.24;
+      p.y = 0.16 + Math.random() * 0.22;
+      p.z = wz + 0.22;
+      p.vx = sx * (1.0 + Math.random() * 1.6) * driftIntensity;
+      p.vy = (isWet ? 1.35 : 0.95) + Math.random() * 1.15;
+      p.vz = 6.5 + Math.random() * 5.0;
+      p.gravity = isWet ? 0.6 : 0.25;
+      p.maxLife = isWet ? 0.45 : 0.56;
       p.life = p.maxLife;
-      if (isWet) p.color.setRGB(0.7, 0.74, 0.78);
-      else p.color.setRGB(0.76, 0.55, 0.34);
+      if (isWet) p.color.setRGB(0.75, 0.8, 0.85);
+      else p.color.setRGB(0.78, 0.56, 0.34);
     }
   }
 
@@ -357,6 +530,7 @@ export class ParticleSystem {
   update(dt: number, roadSpeed: number, rainIntensity: number, ashIntensity: number): void {
     let sCount = 0;
     let mCount = 0;
+    let wCount = 0;
 
     for (const p of this.pool) {
       if (!p.active) continue;
@@ -383,6 +557,15 @@ export class ParticleSystem {
         this.sparkCol[i3 + 1] = p.color.g * fade;
         this.sparkCol[i3 + 2] = p.color.b * fade;
         sCount++;
+      } else if (p.kind === 'water') {
+        const i3 = wCount * 3;
+        this.waterPos[i3] = p.x;
+        this.waterPos[i3 + 1] = p.y;
+        this.waterPos[i3 + 2] = p.z;
+        this.waterCol[i3] = p.color.r * fade;
+        this.waterCol[i3 + 1] = p.color.g * fade;
+        this.waterCol[i3 + 2] = p.color.b * fade;
+        wCount++;
       } else {
         const i3 = mCount * 3;
         this.smokePos[i3] = p.x;
@@ -406,6 +589,12 @@ export class ParticleSystem {
       this.smokeGeo.attributes.position.needsUpdate = true;
       this.smokeGeo.attributes.color.needsUpdate = true;
       this.prevSmokeCount = mCount;
+    }
+    if (wCount > 0 || this.prevWaterCount > 0) {
+      for (let i = wCount; i < this.maxParticles; i++) this.waterPos[i * 3 + 1] = -999;
+      this.waterGeo.attributes.position.needsUpdate = true;
+      this.waterGeo.attributes.color.needsUpdate = true;
+      this.prevWaterCount = wCount;
     }
 
     // Instanced realistic translucent rain ribbons
@@ -477,6 +666,34 @@ export class ParticleSystem {
       this.ashPoints.geometry.attributes.position.needsUpdate = true;
     }
 
+    // Scroll persistent asphalt tire skid marks / wet rain wakes
+    let anyTrack = false;
+    for (let i = 0; i < this.trackCount; i++) {
+      const t = this.tracks[i];
+      if (!t.active) continue;
+      t.z += roadSpeed * dt;
+      if (t.z > 14) {
+        t.active = false;
+        this.dummy.position.set(0, -100, 0);
+        this.dummy.rotation.set(0, 0, 0);
+        this.dummy.scale.set(0.001, 0.001, 0.001);
+        this.dummy.updateMatrix();
+        this.trackMesh.setMatrixAt(i, this.dummy.matrix);
+        this.trackDirty = true;
+      } else {
+        anyTrack = true;
+        this.dummy.position.set(t.x, 0.018, t.z);
+        this.dummy.rotation.set(0, t.yaw, 0);
+        this.dummy.scale.set(t.scaleX, 1, t.scaleZ);
+        this.dummy.updateMatrix();
+        this.trackMesh.setMatrixAt(i, this.dummy.matrix);
+      }
+    }
+    if (anyTrack || this.trackDirty) {
+      this.trackMesh.instanceMatrix.needsUpdate = true;
+      this.trackDirty = false;
+    }
+
     // Tracers update
     for (let i = this.tracers.length - 1; i >= 0; i--) {
       const tr = this.tracers[i];
@@ -497,10 +714,14 @@ export class ParticleSystem {
     (this.sparkPoints.material as THREE.Material).dispose();
     this.smokeGeo.dispose();
     (this.smokePoints.material as THREE.Material).dispose();
+    this.waterGeo.dispose();
+    (this.waterPoints.material as THREE.Material).dispose();
     this.rainMesh.geometry.dispose();
     this.rainMat.dispose();
     this.splashMesh.geometry.dispose();
     (this.splashMesh.material as THREE.Material).dispose();
+    this.trackMesh.geometry.dispose();
+    (this.trackMesh.material as THREE.Material).dispose();
     this.ashPoints.geometry.dispose();
     (this.ashPoints.material as THREE.Material).dispose();
     for (const tr of this.tracers) {

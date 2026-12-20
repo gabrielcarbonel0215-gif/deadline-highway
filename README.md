@@ -4,6 +4,17 @@ Sucesor espiritual moderno de *Zombie Highway* construido en **WebGL2 PBR (Three
 
 ![Icono Deadline Highway](public/icon-512.png)
 
+## Novedades v1.4.0 (Inercia Real, Suspensión con Rebote, Cámara Elástica y Marcas de Derrape)
+
+- **Giro con Pivote Delantero e Inercia Trasera (modelo bicicleta)**: Al cambiar de carril o esquivar, primero gira el eje delantero (`heading`) siguiendo las ruedas y el tren trasero / velocidad lateral (`vx`) lo sigue con inercia dependiente del agarre (menor en lluvia). Se calcula el ángulo real de deslizamiento trasero (`rearSlip`) y sobreviraje (`yaw`).
+- **Suspensión y Amortiguación Subamortiguada (overshoot y rebote real)**:
+  - **Body Roll** con rebote elástico al enderezar tras un giro fuerte (`k=52, c=5.4`).
+  - **Compresión vertical y cabeceo (`suspY`, `pitch`)** en impactos directos, roces laterales (*glancing hits*), barriles/barricadas destruidas, zombis que se aferran (*cling*), atropellos (*roadkill*), raspados (*scrape*) y botes en el guardarraíl.
+  - **Nitro *squat* corregido** (morro arriba / trasera hundida `+X` al activar Nitro) y picado de morro (`-X`) al frenar o chocar.
+  - La sombra de contacto AO bajo el auto se comprime y oscurece dinámicamente según `suspY` (`setSuspensionVisual`).
+- **Cámara Persecución Elástica Independiente**: Seguimiento lateral con resorte amortiguado (`camX`/`camVx`), retraso natural que revela el giro independiente del coche respecto al carril, anticipación suavizada y horizonte casi nivelado para leer con claridad el *body roll* del chasis.
+- **Contacto Constante con el Asfalto**: Nuevo `InstancedMesh` de **180 marcas de derrape / estelas húmedas** detrás de ambas ruedas traseras (una sola *draw call*, alineadas con el `yaw`), además de cortinas dinámicas de **salpicaduras de agua plateada/blanca** en capa dedicada `waterPoints` al girar en *Tormenta Costera* y polvo ocre en el yermo.
+
 ## Novedades v1.3.0 (Mad Max, Conducción Dinámica y Optimización 60 FPS)
 
 - **Optimización Android (adiós al lag)**: El preset `HIGH` por defecto ahora renderiza directo con MSAA hardware y DPR nativo (`≤ 1.85`), sin `EffectComposer` ni bloom pesado (`ULTRA` usa bloom a media resolución + CAS + MSAA 2x). Se eliminaron todas las `PointLight` dinámicas de farolas, obstáculos y fogonazos (reemplazadas por halos aditivos y un solo foco `SpotLight` frontal), reduciendo drásticamente las recompilaciones de shaders; `SEGMENT_COUNT` bajó de `10` a `8`, el cielo FBM pasó a 3 octavas, el shadow map a `512` con frustum ajustado (`±22`) y se añadió salvaguarda adaptativa de DPR (`< 36 FPS`).
@@ -29,7 +40,7 @@ Sucesor espiritual moderno de *Zombie Highway* construido en **WebGL2 PBR (Three
 
 ## Instalación del APK en Android
 
-1. Descarga `DeadlineHighway-v1.3.0.apk` desde **Google Drive** (enlazado en la sección **Releases** de este repositorio).
+1. Descarga `DeadlineHighway-v1.4.0.apk` desde **Google Drive** (enlazado en la sección **Releases** de este repositorio).
 2. En tu teléfono Android, abre el archivo descargado.
 3. Si el sistema lo solicita, permite **"Instalar aplicaciones desconocidas"** para tu navegador o gestor de archivos.
 4. Instala y abre **Deadline Highway**. El juego funciona 100% offline en orientación horizontal (landscape).

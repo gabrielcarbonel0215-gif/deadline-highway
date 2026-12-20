@@ -262,8 +262,11 @@ export interface PlayerState {
   targetSpeed: number;
   roll: number;             // radians
   rollVel: number;
-  pitch: number;            // radians
-  yaw: number;              // radians (dynamic steering & oversteer drift heading)
+  pitch: number;            // radians (+X = nose UP / rear squat, -X = nose DOWN / brake dive)
+  pitchVel: number;
+  heading: number;          // front-axle pivot heading angle (radians, leads vx)
+  rearSlip: number;         // lag angle between front heading and travel direction
+  yaw: number;              // radians (visual oversteer drift heading)
   yawVel: number;
   driftAngle: number;       // 0..1 intensity of lateral slip/drift
   suspY: number;            // suspension heave offset (meters)
